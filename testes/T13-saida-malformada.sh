@@ -70,7 +70,8 @@ EOF2
   sleep 2
   CONSOLE=$(cd "$SN" && docker compose logs --since "$desde" novo 2>/dev/null)
   ( cd "$SN" && docker compose logs --timestamps --since "$desde" novo > "$EXEC_DIR/nos/novo-console-t13-$nome.log" 2>&1 )
-  ERROS=$(grep -c "Unexpected output from $(minusculo "${END[$nome]}").*Denying" <<<"$(minusculo "$CONSOLE")" || true)
+  # o plugin escreve o endereço em minúsculas; comparamos tudo em minúsculas (inclusive "denying")
+  ERROS=$(grep -c "unexpected output from $(minusculo "${END[$nome]}" | tr 'A-Z' 'a-z').*denying" <<<"$(tr 'A-Z' 'a-z' <<<"$CONSOLE")" || true)
   info "console do nó novo — decisão do plugin (até 2 linhas):"
   grep -i "Unexpected output" <<<"$CONSOLE" | head -2 | cut -c1-260 | sed 's/^/    │ /'
   if [ "$esperado" = permite ]; then
