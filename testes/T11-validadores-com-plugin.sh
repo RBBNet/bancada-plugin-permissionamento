@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # T-11: validadores migrando para o plugin, um a um — o caminho real da mainnet.
 #
-# 1. A rede passa de 1 para 4 validadores. Os novos entram NATIVOS (Besu ${BESU_VERSAO_INICIAL}):
-#    um validador novo já com o plugin não consegue entrar na rede (T-08/T-09, issue do plugin).
+# 1. A rede passa de 1 para 4 validadores. Os novos entram NATIVOS (Besu ${BESU_VERSAO_INICIAL}), que é o
+#    caminho real da mainnet: os validadores existentes são migrados; a entrada de nós novos já com o
+#    plugin é testada no T-08, no T-09 e no T-14.
 #    Cada um é cadastrado no NodeRulesV2 (Validator) e votado pelos validadores atuais
 #    (qbft_proposeValidatorVote), como no roteiro da RBB. Com 4 validadores o QBFT tolera 1 falha.
 # 2. Os 4 validadores são migrados para o Besu ${BESU_VERSAO_PLUGIN} + plugin, um por vez, mantendo

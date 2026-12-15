@@ -8,9 +8,12 @@
 //
 //   node ingress.js caminhos <rpc> <bloco> <chave-publica-origem> <chave-publica-destino>
 //       -> compara, no estado daquele bloco, o que responde o caminho do permissionamento
-//          NATIVO do Besu (chama o Ingress: connectionAllowed / transactionAllowed) com o
-//          caminho do PLUGIN (resolve o Rules via getContractAddress("rules") e chama o
-//          Rules; Rules = 0 é recusa, conforme PermissioningPlugin.get*RulesAddress).
+//          NATIVO do Besu (chama o Ingress: connectionAllowed / transactionAllowed, decodificando
+//          a resposta como o Besu fazia) com o caminho do PLUGIN v1.0.0-rc.2 (também chama o
+//          Ingress diretamente, PR #5, mas só aceita a resposta EXATA: bytes32 0xff…ff / 0x7f…ff
+//          para nós e o bool ABI true, 32 bytes com valor 1, para transações, PR #12; qualquer
+//          outra saída é recusa). Também devolve o caminho da v1.0.0-rc.1 (Rules resolvido via
+//          getContractAddress("rules"); Rules = 0 é recusa), para comparação histórica.
 const { ethers } = require('ethers');
 
 const INGRESS_NOS = '0x0000000000000000000000000000000000009999';
@@ -41,6 +44,11 @@ async function regras(bloco) {
 
 const traduzNo = (r) => (r === PERMITIDO ? 'permite' : r === NEGADO ? 'recusa' : `inesperado(${r})`);
 const traduzTx = (b) => (b ? 'permite' : 'recusa');
+const BOOL_TRUE = '0x' + '0'.repeat(63) + '1';
+const BOOL_FALSE = '0x' + '0'.repeat(64);
+// Regra do plugin v1.0.0-rc.2 para saídas: só o valor exato decide; o resto é recusa.
+const pluginNo = (r) => (r === PERMITIDO ? 'permite' : 'recusa');
+const pluginTx = (r) => (r === BOOL_TRUE ? 'permite' : r === BOOL_FALSE ? 'recusa' : 'recusa(saída malformada)');
 
 async function main() {
   if (modo === 'regras') {
@@ -64,19 +72,22 @@ async function main() {
     const remetente = ethers.Wallet.createRandom().address;  // conta nunca cadastrada
     const argsTx = [remetente, '0x000000000000000000000000000000000000dEaD', 0, 0, 21000, '0x'];
 
-    const nativoNo = traduzNo(await chamar(INGRESS_NOS, IFACE_NOS.encodeFunctionData('connectionAllowed', argsNo), bloco));
-    const nativoTx = traduzTx(IFACE_CONTAS.decodeFunctionResult('transactionAllowed',
-      await chamar(INGRESS_CONTAS, IFACE_CONTAS.encodeFunctionData('transactionAllowed', argsTx), bloco))[0]);
+    const saidaNo = await chamar(INGRESS_NOS, IFACE_NOS.encodeFunctionData('connectionAllowed', argsNo), bloco);
+    const saidaTx = await chamar(INGRESS_CONTAS, IFACE_CONTAS.encodeFunctionData('transactionAllowed', argsTx), bloco);
+    const nativoNo = traduzNo(saidaNo);
+    const nativoTx = traduzTx(IFACE_CONTAS.decodeFunctionResult('transactionAllowed', saidaTx)[0]);
 
     const r = await regras(bloco);
-    const pluginNo = r.regras_nos === ethers.ZeroAddress ? 'recusa'
+    const rc1No = r.regras_nos === ethers.ZeroAddress ? 'recusa'
       : traduzNo(await chamar(r.regras_nos, IFACE_NOS.encodeFunctionData('connectionAllowed', argsNo), bloco));
-    const pluginTx = r.regras_contas === ethers.ZeroAddress ? 'recusa'
+    const rc1Tx = r.regras_contas === ethers.ZeroAddress ? 'recusa'
       : traduzTx(IFACE_CONTAS.decodeFunctionResult('transactionAllowed',
           await chamar(r.regras_contas, IFACE_CONTAS.encodeFunctionData('transactionAllowed', argsTx), bloco))[0]);
 
     console.log(JSON.stringify({ bloco, ...r, remetente_teste: remetente,
-      nativo_no: nativoNo, nativo_tx: nativoTx, plugin_no: pluginNo, plugin_tx: pluginTx }));
+      saida_ingress_no: saidaNo, saida_ingress_tx: saidaTx,
+      nativo_no: nativoNo, nativo_tx: nativoTx, plugin_no: pluginNo(saidaNo), plugin_tx: pluginTx(saidaTx),
+      rc1_no: rc1No, rc1_tx: rc1Tx }));
   } else {
     console.error('modo inválido; use regras | localizar | caminhos');
     process.exit(1);

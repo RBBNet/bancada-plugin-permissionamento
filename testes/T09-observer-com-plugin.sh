@@ -2,25 +2,19 @@
 # T-09: entrada de um nó com o plugin como OBSERVER — pelo boot configurado como BOOTNODE, e não por
 # static-node (é assim que observers entram na RBB, pelo observer-boot).
 #
-# Por que importa: o Besu libera conexões com bootnodes enquanto o nó não tem outros pares
-# (InsufficientPeersPermissioningProvider), independentemente do permissionamento. Isso contorna,
-# de forma legítima, o impasse de conexão do T-08 e permite ver o passo seguinte da sincronização
-# FULL: importar os primeiros blocos com transações. As primeiras transações da cadeia (deploy do
-# gen01) foram enviadas quando ainda NÃO havia AccountRules; o permissionamento nativo as aceitava
-# (o Ingress responde "permitido" sem Rules), mas o plugin trata "Rules = 0" como recusa (T-03).
-# Previsão: o nó conecta, importa até o bloco anterior à 1ª transação e rejeita o bloco seguinte.
+# Por que importa: na sincronização FULL o nó importa os primeiros blocos com transações (deploy do
+# gen01), enviadas quando ainda NÃO havia AccountRules. O permissionamento nativo as aceitava (o
+# Ingress responde "permitido" sem Rules). Especificação: conecta e baixa a cadeia inteira.
 #
-# Especificação (o que deveria acontecer): conecta e baixa a cadeia inteira.
-#
-# DEMONSTRAÇÃO PERMANENTE DE DEFEITO do plugin (confirmado em 30/09/2026 com a v1.0.0-rc.1): o nó
-# conecta pela exceção de bootnode, importa os blocos até o anterior à 1ª transação e, ao importar o
-# bloco da 1ª transação, o plugin resolve AccountRules = 0 no estado do bloco anterior ("Could not
-# resolve AccountRules contract address. Rejecting transaction."); o Besu declara o bloco inválido
-# ("Sender ... is not on the Account Allowlist"), desconecta o par por BREACH_OF_PROTOCOL e a
-# sincronização para. Os itens 🐞 esperam esse comportamento defeituoso.
+# REGRESSÃO de RBBNet/besu-permissioning-plugin#2 (corrigido na v1.0.0-rc.2 pelo PR #5). Na v1.0.0-rc.1
+# o nó conectava pela exceção de bootnode, importava até o bloco anterior à 1ª transação e, ao importar
+# o bloco dela, o plugin resolvia AccountRules = 0 no estado do bloco anterior ("Could not resolve
+# AccountRules contract address. Rejecting transaction."); o Besu declarava o bloco inválido ("Sender
+# ... is not on the Account Allowlist"), desconectava o par por BREACH_OF_PROTOCOL e a sincronização
+# parava. Com o PR #5 o plugin consulta o Ingress diretamente, como o nativo; com o PR #11 o bootnode
+# (BESU_BOOTNODES) é nó fixo até a 1ª sincronização.
 
-fase "Teste T-09: nó com plugin entrando como observer (bootnode) não baixa a cadeia (🐞 demonstração de defeito do plugin ${PLUGIN_VERSAO})"
-REF_DEFEITO="plugin ${PLUGIN_VERSAO}: AccountRules não resolvido no estado anterior às regras${ISSUE_PLUGIN_NODERULES_GENESIS:+ — $ISSUE_PLUGIN_NODERULES_GENESIS}"
+fase "Teste T-09: nó com plugin entrando como observer (bootnode) baixa a cadeia inteira (regressão de #2 — plugin ${PLUGIN_VERSAO})"
 ESTADO_ATUAL="E5"
 SN="$TRAB/start-network"
 SP="$TRAB/scripts-permissionamento"
@@ -67,39 +61,33 @@ verificar T-09a "observador ativo no NodeRulesV2" "ativo: true" \
   "$(grep -o 'ativo: [a-z]*' "$EXEC_DIR/comandos/$(printf '%03d' "$N_CMD").log" | tail -1)"
 estado E6 "E5 + 'observador' (Besu ${BESU_VERSAO_PLUGIN} com plugin, entrando pelo boot como bootnode) cadastrado"
 
-passo "Subir o observador e acompanhar por até 4 min"
+passo "Subir o observador e acompanhar por até 5 min"
 em "$SN" executar "subir observador" docker compose up -d observador
 esperar_ate "RPC do observador" 180 responde "$PORTA_OBS" || abortar "observador não respondeu"
 cheguei_bloco() { local b; b=$(bloco_atual "$PORTA_OBS"); [ -n "$b" ] && [ "$b" -ge "$1" ]; }
-esperar_ate "observador importar blocos até o anterior à 1ª transação ($((PRIMEIRO_TX - 1)))" 180 cheguei_bloco $((PRIMEIRO_TX - 1)) || true
+esperar_ate "observador importar o bloco da 1ª transação ($PRIMEIRO_TX)" 180 cheguei_bloco "$PRIMEIRO_TX" || true
 esperar_ate "observador sincronizar (especificação)" 120 acompanha "$PORTA_VALIDATOR" "$PORTA_OBS" || true
 BV=$(bloco_atual "$PORTA_VALIDATOR"); BO=$(bloco_atual "$PORTA_OBS")
 fato t09.bloco_validator "$BV"
 fato t09.bloco_observador "$BO"
 
 info "log de permissionamento do observador (plugin) — decisões e erros (até 10 linhas):"
-grep -v Checking "$LOG_PERM_OBS" 2>/dev/null | grep -E "Rejected|Permitted|Could not resolve|Resolved|ERROR|denied|DENIED" \
+grep -v Checking "$LOG_PERM_OBS" 2>/dev/null | grep -E "Rejected|Permitted|Could not resolve|fixed node|reached sync|ERROR|denied|DENIED" \
   | head -10 | cut -c1-240 | sed 's/^/    │ /'
-info "console do observador — importação de blocos e erros (até 12 linhas):"
-( cd "$SN" && docker compose logs observador 2>/dev/null ) \
-  | grep -i -E "invalid|not authorized|permission|import|bad block|BadBlock|ERROR|Imported #|Imported block" \
-  | tail -12 | cut -c1-240 | sed 's/^/    │ /'
 mkdir -p "$EXEC_DIR/nos"; ( cd "$SN" && docker compose logs --timestamps observador > "$EXEC_DIR/nos/observador-console-t09.log" 2>&1 )
-
 CONSOLE_OBS=$(cd "$SN" && docker compose logs observador 2>/dev/null)
+info "console do observador — plugin, importação e erros (até 12 linhas):"
+grep -i -E "fixed node|reached sync|invalid|not authorized|not permitted|bad block|BadBlock|ERROR" <<<"$CONSOLE_OBS" \
+  | tail -12 | cut -c1-240 | sed 's/^/    │ /'
+
 ADMIN=$(minusculo "$(jq -r .from <<<"$TX0")")
-verificar_que T-09b "observador conectou ao boot pela exceção de bootnode ('Insufficient Peers: Permitted') e importou blocos" \
-  "≥ 1 linha 'Insufficient Peers: Permitted' e bloco > 0" \
-  "$(grep -c 'Insufficient Peers: Permitted' "$LOG_PERM_OBS" 2>/dev/null || true) linha(s); bloco ${BO:-?}" \
-  test "$(grep -c 'Insufficient Peers: Permitted' "$LOG_PERM_OBS" 2>/dev/null || true)" -ge 1 -a "${BO:-0}" -gt 0
-reproduzir_defeito "$REF_DEFEITO" T-09c "observador PARA no bloco anterior à 1ª transação da cadeia (especificação: acompanhar o validator, hoje no $BV)" \
-  "$((PRIMEIRO_TX - 1))" "${BO:-?}"
-reproduzir_defeito_que "$REF_DEFEITO" T-09d "plugin recusa a 1ª transação da cadeia ao importar o bloco $PRIMEIRO_TX (AccountRules = 0 no estado anterior)" \
-  "≥ 1 'Could not resolve AccountRules' no log do plugin e 'Invalid block $PRIMEIRO_TX' com 'Sender $ADMIN is not on the Account Allowlist'" \
-  "$(grep -c 'Could not resolve AccountRules contract address' "$LOG_PERM_OBS" 2>/dev/null || true) 'Could not resolve AccountRules'; $(grep -c "Invalid block $PRIMEIRO_TX .*Sender $ADMIN is not on the Account Allowlist" <<<"$CONSOLE_OBS" || true) 'Invalid block $PRIMEIRO_TX … not on the Account Allowlist'" \
-  test "$(grep -c 'Could not resolve AccountRules contract address' "$LOG_PERM_OBS" 2>/dev/null || true)" -ge 1 \
-    -a "$(grep -c "Invalid block $PRIMEIRO_TX .*Sender $ADMIN is not on the Account Allowlist" <<<"$CONSOLE_OBS" || true)" -ge 1
-reproduzir_defeito_que "$REF_DEFEITO" T-09e "Besu desconecta o par que enviou o bloco, por quebra de protocolo" \
-  "≥ 1 'Invalid block detected (BREACH_OF_PROTOCOL). Disconnecting from sync target'" \
-  "$(grep -c 'BREACH_OF_PROTOCOL). Disconnecting from sync target' <<<"$CONSOLE_OBS" || true) linha(s)" \
-  test "$(grep -c 'BREACH_OF_PROTOCOL). Disconnecting from sync target' <<<"$CONSOLE_OBS" || true)" -ge 1
+verificar T-09b "plugin do observador carregou o boot como nó fixo (BESU_BOOTNODES)" "Loaded 1 fixed node(s)" \
+  "$(grep -o 'Loaded [0-9]* fixed node(s)' <<<"$CONSOLE_OBS" | tail -1)"
+verificar_que T-09c "observador passou do bloco da 1ª transação da cadeia ($PRIMEIRO_TX, deploy do gen01 sem AccountRules) e acompanha o validator" \
+  "a ≤ 1 bloco do validator" "validator $BV, observador ${BO:-?}" acompanha "$PORTA_VALIDATOR" "$PORTA_OBS"
+verificar T-09d "plugin do observador aceitou a 1ª transação da cadeia: nenhum bloco inválido nem 'Could not resolve' (regressão de ${ISSUE_PLUGIN_NODERULES_GENESIS:-#2})" \
+  "0 'Invalid block'; 0 'Could not resolve'" \
+  "$(grep -c 'Invalid block' <<<"$CONSOLE_OBS" || true) 'Invalid block'; $(grep -c 'Could not resolve' "$LOG_PERM_OBS" 2>/dev/null || true) 'Could not resolve'"
+verificar T-09e "nenhuma desconexão por quebra de protocolo" "0" "$(grep -c 'BREACH_OF_PROTOCOL' <<<"$CONSOLE_OBS" || true)"
+verificar T-09f "o recibo da 1ª transação da cadeia ($(jq -r .hash <<<"$TX0" | cut -c1-12)…, remetente $ADMIN) existe no observador" "status 0x1" \
+  "status $(rpc "$PORTA_OBS" eth_getTransactionReceipt "[\"$(jq -r .hash <<<"$TX0")\"]" | jq -r '.result.status // "sem recibo"')"

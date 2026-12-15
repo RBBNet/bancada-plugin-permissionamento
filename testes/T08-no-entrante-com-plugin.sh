@@ -3,19 +3,17 @@
 #   1. Sem cadastro, tenta conectar ao nó "novo" (que também usa o plugin). Especificação: o plugin
 #      do "novo" recusa.
 #   2. É cadastrado no NodeRulesV2 (E4 → E5). Especificação: conecta e baixa a cadeia inteira
-#      (sincronização FULL a partir do gênesis, como no roteiro de adição de nós).
+#      (sincronização FULL a partir do gênesis, como no roteiro de adição de nós), sem perder o par.
 #
-# DEMONSTRAÇÃO PERMANENTE DE DEFEITO do plugin (confirmado em 30/09/2026 com a v1.0.0-rc.1):
-# o plugin do próprio entrante avalia a conexão de saída no estado da cadeia DELE, que está no
-# gênesis, onde o NodeIngress ainda não aponta para nenhum NodeRules. Ele resolve o endereço zero,
-# registra "Could not resolve NodeRules contract address. Rejecting connection." e recusa a própria
-# conexão — antes e depois do cadastro. Sem conexão, não baixa blocos (impasse).
-# Especificação (o que deveria acontecer): recusado sem cadastro; após o cadastro, conecta e baixa a
-# cadeia inteira. Os itens 🐞 abaixo esperam o comportamento DEFEITUOSO e passam enquanto ele se
-# reproduzir. Quando houver versão corrigida do plugin, um teste novo a usará esperando a especificação.
+# REGRESSÃO de RBBNet/besu-permissioning-plugin#2 e #8 (corrigidos na v1.0.0-rc.2 pelos PRs #5 e #11).
+# Na v1.0.0-rc.1 o plugin do próprio entrante avaliava a conexão de saída no estado do gênesis, onde o
+# NodeIngress ainda não aponta para nenhum NodeRules, e recusava a própria conexão — antes e depois do
+# cadastro ("Could not resolve NodeRules contract address. Rejecting connection."); o entrante ficava
+# no bloco 0. Com o PR #5 o plugin consulta o Ingress diretamente; com o PR #11, até a 1ª sincronização
+# ele permite só a saída para os nós fixos (static-nodes.json), sem consultar o contrato, e não derruba
+# o par ao reavaliar as conexões em blocos antigos.
 
-fase "Teste T-08: nó entrante com plugin não consegue entrar na rede (🐞 demonstração de defeito do plugin ${PLUGIN_VERSAO})"
-REF_DEFEITO="plugin ${PLUGIN_VERSAO}: NodeRules não resolvido no estado do gênesis${ISSUE_PLUGIN_NODERULES_GENESIS:+ — $ISSUE_PLUGIN_NODERULES_GENESIS}"
+fase "Teste T-08: nó entrante com plugin entra na rede (regressão de #2 e #8 — plugin ${PLUGIN_VERSAO})"
 ESTADO_ATUAL="E4"
 SN="$TRAB/start-network"
 SP="$TRAB/scripts-permissionamento"
@@ -24,6 +22,7 @@ PORTA_METRICAS_ENTRANTE=${PORTA_METRICAS_ENTRANTE:-29546}
 rbbcli() { em "$SN" executar "rbb-cli $*" ./rbb-cli "$@"; }
 LOG_PERM_NOVO="$SN/volumes/novo/logs/besu_permissionamento.log"
 LOG_PERM_ENT="$SN/volumes/entrante/logs/besu_permissionamento.log"
+console_ent() { cd "$SN" && docker compose logs entrante 2>/dev/null; }
 
 passo "Preparar o nó entrante: Besu ${BESU_VERSAO_PLUGIN} + plugin, Forest, discovery desligado, static-node para o nó 'novo'"
 rbbcli node create entrante
@@ -35,14 +34,14 @@ rbbcli config set nodes.entrante.environment.BESU_DISCOVERY_ENABLED=false
 rbbcli config set 'nodes.entrante.environment.BESU_DATA_STORAGE_FORMAT="FOREST"'
 printf '[\n"enode://%s@novo:30303"\n]\n' "$K_NOVO" > "$SN/volumes/entrante/static-nodes.json"
 rbbcli config render-templates
-cat >> "$SN/docker-compose.override.yml" <<EOF
+cat >> "$SN/docker-compose.override.yml" <<EOF2
   entrante:
     image: ${BESU_IMAGEM_PLUGIN}
     volumes:
       - ${TRAB}/plugin/besu-plugin-permissioning.jar:/opt/besu/plugins/besu-plugin-permissioning.jar:ro
     ports:
       - ${PORTA_METRICAS_ENTRANTE}:9545
-EOF
+EOF2
 cp "$SN/docker-compose.override.yml" "$EXEC_DIR/docker-compose.override.yml"
 em "$SN" executar "configuração efetiva do nó entrante" docker compose config entrante
 cp "$EXEC_DIR/comandos/$(printf '%03d' "$N_CMD").log" "$EXEC_DIR/compose-entrante-efetivo.txt"
@@ -65,51 +64,65 @@ for i in $(seq 1 18); do p=$(pares "$PORTA_ENTRANTE"); [ -n "$p" ] && [ "$p" -gt
 info "log de permissionamento do nó 'novo' (plugin) sobre o entrante:"
 log_novo_depois | grep "enode://$K_ENT" | grep -v Checking | head -3 | cut -c1-240 | sed 's/^/    │ /'
 info "log de permissionamento do PRÓPRIO entrante (plugin) — decisões e erros:"
-grep -v Checking "$LOG_PERM_ENT" 2>/dev/null | grep -E "Rejected|Permitted|Could not resolve|failed|Resolved|ERROR|WARN" | head -6 | cut -c1-240 | sed 's/^/    │ /'
-fato t08.entrante_recusou_propria_saida_antes_do_cadastro "$(grep -c "Rejected enode://$K_ENT.*-> enode://$K_NOVO" "$LOG_PERM_ENT" 2>/dev/null || true) linha(s)"
+grep -v Checking "$LOG_PERM_ENT" 2>/dev/null | grep -E "Rejected|Permitted|Could not resolve|fixed node|reached sync|ERROR|WARN" | head -6 | cut -c1-240 | sed 's/^/    │ /'
+CONSOLE_ENT=$(console_ent)
 
 verificar T-08b "entrante sem nenhum par durante 90 s" "0" "$max_pares"
-reproduzir_defeito_que "$REF_DEFEITO" T-08c "plugin do PRÓPRIO entrante recusa a conexão de saída (NodeRules não resolvido; especificação: a recusa deveria vir do 'novo')" \
-  "≥ 1 'Could not resolve NodeRules' e ≥ 1 'Rejected enode://<entrante> -> enode://<novo>' no entrante; 0 decisões sobre o entrante no 'novo'" \
-  "$(grep -c 'Could not resolve NodeRules contract address' "$LOG_PERM_ENT" 2>/dev/null || true) 'Could not resolve'; $(grep -c "Rejected enode://$K_ENT.*-> enode://$K_NOVO" "$LOG_PERM_ENT" 2>/dev/null || true) 'Rejected' no entrante; $(( $(conta_novo "Rejected enode://$K_ENT") + $(conta_novo "Permitted enode://$K_ENT") )) decisões no 'novo'" \
-  test "$(grep -c 'Could not resolve NodeRules contract address' "$LOG_PERM_ENT" 2>/dev/null || true)" -ge 1 \
-    -a "$(grep -c "Rejected enode://$K_ENT.*-> enode://$K_NOVO" "$LOG_PERM_ENT" 2>/dev/null || true)" -ge 1 \
-    -a "$(( $(conta_novo "Rejected enode://$K_ENT") + $(conta_novo "Permitted enode://$K_ENT") ))" -eq 0
-verificar T-08d "entrante parado no bloco 0" "0" "$(bloco_atual "$PORTA_ENTRANTE")"
+verificar T-08c "plugin do entrante carregou o 'novo' como nó fixo (static-nodes.json)" "Loaded 1 fixed node(s)" \
+  "$(grep -o 'Loaded [0-9]* fixed node(s)' <<<"$CONSOLE_ENT" | tail -1)"
+verificar_que T-08d "a recusa vem do plugin do 'novo' (destino), e não do próprio entrante" \
+  "≥ 1 'OnChainNodePermissioningProvider: Rejected enode://<entrante>' no 'novo'; 0 'Could not resolve' e 0 recusas da própria saída no entrante" \
+  "$(conta_novo "OnChainNodePermissioningProvider: Rejected enode://$K_ENT") no 'novo'; $(grep -c 'Could not resolve' "$LOG_PERM_ENT" 2>/dev/null || true) 'Could not resolve' e $(grep -c "Rejected enode://$K_ENT.*-> enode://$K_NOVO" "$LOG_PERM_ENT" 2>/dev/null || true) recusa(s) da própria saída no entrante" \
+  test "$(conta_novo "OnChainNodePermissioningProvider: Rejected enode://$K_ENT")" -ge 1 \
+    -a "$(grep -c 'Could not resolve' "$LOG_PERM_ENT" 2>/dev/null || true)" -eq 0 \
+    -a "$(grep -c "Rejected enode://$K_ENT.*-> enode://$K_NOVO" "$LOG_PERM_ENT" 2>/dev/null || true)" -eq 0
+verificar T-08e "entrante parado no bloco 0 enquanto não cadastrado" "0" "$(bloco_atual "$PORTA_ENTRANTE")"
 
 passo "Cadastrar o entrante no NodeRulesV2"
 em "$SP" executar "addLocalNode entrante (Writer)" node node-rules-v2.js addLocalNode "0x${K_ENT:0:64}" "0x${K_ENT:64:64}" Writer entrante
 em "$SP" executar "consultar se o entrante está cadastrado" node node-rules-v2.js isNodeActive "0x${K_ENT:0:64}" "0x${K_ENT:64:64}"
-verificar T-08e "entrante ativo no NodeRulesV2 após o cadastro" "ativo: true" \
+verificar T-08f "entrante ativo no NodeRulesV2 após o cadastro" "ativo: true" \
   "$(grep -o 'ativo: [a-z]*' "$EXEC_DIR/comandos/$(printf '%03d' "$N_CMD").log" | tail -1)"
+fato t08.bloco_do_cadastro "$(bloco_atual "$PORTA_VALIDATOR")"
 estado E5 "E4 + nó 'entrante' (Besu ${BESU_VERSAO_PLUGIN} com plugin, sincronizando desde o gênesis) cadastrado"
-LINHAS_ENT_CADASTRO=$(wc -l < "$LOG_PERM_ENT" 2>/dev/null | tr -d ' ')
 
-passo "Esperar o entrante conectar (até 3 min) e baixar a cadeia (até 3 min)"
-t0=$SECONDS
-if esperar_ate "entrante conectar" 180 tem_pares "$PORTA_ENTRANTE" 1; then
-  fato t08.segundos_ate_conectar "$((SECONDS - t0))"
-  esperar_ate "entrante sincronizar" 180 acompanha "$PORTA_VALIDATOR" "$PORTA_ENTRANTE" || true
-fi
+passo "Esperar o entrante conectar (até 3 min) e baixar a cadeia (até 3 min), amostrando os pares a cada 2 s"
+t0=$SECONDS; conectou=não; min_pares_pos=""; amostras=0
+while (( SECONDS - t0 < 360 )); do
+  p=$(pares "$PORTA_ENTRANTE")
+  if [ -n "$p" ] && [ "$p" -ge 1 ] && [ "$conectou" = não ]; then conectou=sim; fato t08.segundos_ate_conectar "$((SECONDS - t0))"; fi
+  if [ "$conectou" = sim ] && [ -n "$p" ]; then
+    amostras=$((amostras + 1)); { [ -z "$min_pares_pos" ] || [ "$p" -lt "$min_pares_pos" ]; } && min_pares_pos=$p
+    acompanha "$PORTA_VALIDATOR" "$PORTA_ENTRANTE" && break
+  fi
+  (( SECONDS - t0 >= 180 )) && [ "$conectou" = não ] && break
+  sleep 2
+done
+fato t08.segundos_ate_sincronizar "$((SECONDS - t0))"
+fato t08.amostras_de_pares_durante_a_sincronizacao "$amostras (mínimo: ${min_pares_pos:-?})"
 BV=$(bloco_atual "$PORTA_VALIDATOR"); BE=$(bloco_atual "$PORTA_ENTRANTE")
 fato t08.bloco_validator "$BV"
 fato t08.bloco_entrante "$BE"
+esperar_ate "plugin do entrante registrar que sincronizou" 60 bash -c "cd '$SN' && docker compose logs entrante 2>/dev/null | grep -c 'Node reached sync' | grep -q '^[1-9]'" || true
+CONSOLE_ENT=$(console_ent)
 
-info "log de permissionamento do PRÓPRIO entrante após o cadastro — decisões e erros (até 8 linhas):"
-tail -n +"$(( ${LINHAS_ENT_CADASTRO:-0} + 1 ))" "$LOG_PERM_ENT" 2>/dev/null | grep -v Checking \
-  | grep -E "Rejected|Permitted|Could not resolve|failed|Resolved|ERROR|WARN" | head -8 | cut -c1-240 | sed 's/^/    │ /'
-info "console do entrante — importação de blocos e erros (até 10 linhas):"
-( cd "$SN" && docker compose logs entrante 2>/dev/null ) | grep -i -E "invalid|not authorized|permission|Imported|import failed|BadBlock|bad block|ERROR" \
+info "console do entrante — plugin, desconexões e erros (até 10 linhas):"
+grep -i -E "fixed node|reached sync|not permitted|invalid|BadBlock|bad block|ERROR" <<<"$CONSOLE_ENT" \
   | tail -10 | cut -c1-240 | sed 's/^/    │ /'
 mkdir -p "$EXEC_DIR/nos"; ( cd "$SN" && docker compose logs --timestamps entrante > "$EXEC_DIR/nos/entrante-console-t08.log" 2>&1 )
 
-reproduzir_defeito_que "$REF_DEFEITO" T-08f "mesmo cadastrado, o entrante NÃO conecta em 3 min (especificação: deveria conectar)" \
-  "0 pares" "$(pares "$PORTA_ENTRANTE") par(es)" test "$(pares "$PORTA_ENTRANTE")" = 0
-reproduzir_defeito_que "$REF_DEFEITO" T-08g "o 'novo' nunca chega a decidir sobre o entrante (especificação: deveria permitir após o cadastro)" \
-  "0 linhas 'Permitted enode://<entrante>' no 'novo'" "$(conta_novo "Permitted enode://$K_ENT") linha(s)" \
-  test "$(conta_novo "Permitted enode://$K_ENT")" -eq 0
-reproduzir_defeito "$REF_DEFEITO" T-08h "entrante NÃO baixa a cadeia: fica no bloco 0 (especificação: deveria acompanhar o validator, hoje no bloco $BV)" \
-  "0" "${BE:-?}"
+verificar_que T-08g "após o cadastro, o plugin do 'novo' permite o entrante" \
+  "≥ 1 linha 'Permitted enode://<entrante>' no 'novo'" "$(conta_novo "Permitted enode://$K_ENT") linha(s)" \
+  test "$(conta_novo "Permitted enode://$K_ENT")" -ge 1
+verificar_que T-08h "entrante conectado e com a cadeia inteira (sincronização FULL desde o gênesis)" "a ≤ 1 bloco do validator" \
+  "validator $BV, entrante ${BE:-?}" acompanha "$PORTA_VALIDATOR" "$PORTA_ENTRANTE"
+verificar_que T-08i "o entrante não perdeu o par durante a sincronização (regressão de ${ISSUE_PLUGIN_SYNC_DERRUBA_PARES:-#8})" \
+  "≥ 1 par em todas as amostras após conectar; 0 'not permitted to maintain ongoing connection'" \
+  "mínimo ${min_pares_pos:-?} par(es) em $amostras amostra(s); $(grep -c 'not permitted to maintain ongoing connection' <<<"$CONSOLE_ENT" || true) desconexão(ões)" \
+  test "${min_pares_pos:-0}" -ge 1 -a "$(grep -c 'not permitted to maintain ongoing connection' <<<"$CONSOLE_ENT" || true)" -eq 0
+verificar T-08j "plugin do entrante registrou que sincronizou (a partir daí o NodeRules decide)" "sim" \
+  "$(grep -c 'Node reached sync' <<<"$CONSOLE_ENT" | grep -q '^[1-9]' && echo sim || echo não)"
+verificar T-08k "nenhum bloco declarado inválido pelo entrante" "0" "$(grep -c -i 'Invalid block' <<<"$CONSOLE_ENT" || true)"
 
 passo "Parar o entrante (libera memória para os próximos testes; logs já guardados e coletados na finalização)"
 em "$SN" executar "parar entrante" docker compose stop entrante
