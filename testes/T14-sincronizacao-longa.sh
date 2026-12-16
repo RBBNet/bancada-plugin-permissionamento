@@ -118,7 +118,7 @@ verificar_que T-14f "plugin do tardio registrou que sincronizou (a partir daí o
 # A trava fecha quando o Besu se declara sincronizado, o que admite alguns blocos de atraso (o nativo
 # fazia o mesmo). Se o próprio cadastro do nó estiver nesses blocos, a 1ª decisão do contrato o recusa.
 observar T-14h "logo após a trava, o contrato decide sobre uma cabeça ainda atrasada: o tardio foi cadastrado depois do bloco $(fatov t14.bloco_antes_do_cadastro_tardio) e a trava fechou com ele no bloco ${BLOCO_TRAVA:-?}" \
-  "0 'DENIED' e nenhuma amostra sem par depois da trava" \
+  "0 'DENIED'; 0 amostra(s) sem par" \
   "$(conta DENIED "$APOS_TRAVA") 'DENIED'; $ZEROS_DEPOIS amostra(s) sem par$( [ -n "$RECON" ] && echo "; reconectado em até ${RECON} s após a trava")"
 conectado_e_sincronizado() { tem_pares "$PORTA_TARDIO" 1 && acompanha "$PORTA_VALIDATOR" "$PORTA_TARDIO"; }
 verificar_que T-14i "60 s após sincronizar, o tardio está conectado e acompanhando a cadeia" "≥ 1 par e a ≤ 1 bloco do validator" \
