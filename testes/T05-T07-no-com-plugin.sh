@@ -129,6 +129,9 @@ verificar T-07m "nomes das métricas de permissionamento expostas = os 6 documen
   "$ESPERADOS" "${NOMES:-nenhuma métrica com 'permissioning'}"
 metrica() { grep "^besu_permissioning_$1 " <<<"$METRICAS" | awk '{print int($2)}' | head -1; }
 NEG=$(metrica transactions_denied_total); PER=$(metrica transactions_permitted_total); CHK=$(metrica transactions_checked_total)
-verificar_que T-07n "contadores do plugin refletem os testes: 1 recusa (T-07), ≥ 2 permissões (T-06 no pool + na importação do bloco) e checadas = permitidas + recusadas" \
-  "recusadas = 1, permitidas ≥ 2, checadas = soma" "recusadas = ${NEG:-?}, permitidas = ${PER:-?}, checadas = ${CHK:-?}" \
-  test "${NEG:-0}" -eq 1 -a "${PER:-0}" -ge 2 -a "${CHK:-0}" -eq $(( ${NEG:-0} + ${PER:-0} ))
+# Na 25.12.0 a recusa do T-07 era contada 1 vez; na 26.12.0, 2 vezes (a mesma transação passa duas vezes
+# pelo permissionamento na entrada do pool). O que importa é que os contadores andem e fechem.
+verificar_que T-07n "contadores do plugin refletem os testes: ≥ 1 recusa (T-07), ≥ 2 permissões (T-06 no pool + na importação do bloco) e checadas = permitidas + recusadas" \
+  "recusadas ≥ 1, permitidas ≥ 2, checadas = soma" "recusadas = ${NEG:-?}, permitidas = ${PER:-?}, checadas = ${CHK:-?}" \
+  test "${NEG:-0}" -ge 1 -a "${PER:-0}" -ge 2 -a "${CHK:-0}" -eq $(( ${NEG:-0} + ${PER:-0} ))
+observar T-07o "vezes que a transação recusada do T-07 passou pelo plugin (na 25.12.0 era 1)" "1" "${NEG:-?}"
