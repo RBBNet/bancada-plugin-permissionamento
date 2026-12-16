@@ -25,6 +25,7 @@ migrar_no() {  # migrar_no <nome> <porta> — Besu ${BESU_VERSAO_PLUGIN} + plugi
   cat >> "$SN/docker-compose.override.yml" <<EOF
   $n:
     image: ${BESU_IMAGEM_PLUGIN}
+    command: ${BESU_COMANDO_PLUGIN}
     volumes:
       - ${TRAB}/plugin/besu-plugin-permissioning.jar:/opt/besu/plugins/besu-plugin-permissioning.jar:ro
 EOF
@@ -55,7 +56,7 @@ K_CAND=$(sed 's/^0x//' "$SN/.env.configs/nodes/candidato/key.pub")
 fato no.candidato.chave_publica "0x$K_CAND"
 rbbcli config set "nodes.candidato.ports+=[\"${PORTA_CAND}:8545\"]"
 rbbcli config set nodes.candidato.environment.BESU_DISCOVERY_ENABLED=false
-rbbcli config set 'nodes.candidato.environment.BESU_DATA_STORAGE_FORMAT="FOREST"'
+rbbcli config set 'nodes.candidato.environment.BESU_DATA_STORAGE_FORMAT="BONSAI"'
 printf '[\n"enode://%s@boot:30303"\n]\n' "$K_BOOT" > "$SN/volumes/candidato/static-nodes.json"
 rbbcli config render-templates
 em "$SP" executar "consultar se o candidato está cadastrado" node node-rules-v2.js isNodeActive "0x${K_CAND:0:64}" "0x${K_CAND:64:64}"

@@ -24,19 +24,20 @@ LOG_PERM_NOVO="$SN/volumes/novo/logs/besu_permissionamento.log"
 LOG_PERM_ENT="$SN/volumes/entrante/logs/besu_permissionamento.log"
 console_ent() { cd "$SN" && docker compose logs entrante 2>/dev/null; }
 
-passo "Preparar o nó entrante: Besu ${BESU_VERSAO_PLUGIN} + plugin, Forest, discovery desligado, static-node para o nó 'novo'"
+passo "Preparar o nó entrante: Besu ${BESU_VERSAO_PLUGIN} + plugin, Bonsai, discovery desligado, static-node para o nó 'novo'"
 rbbcli node create entrante
 K_ENT=$(sed 's/^0x//' "$SN/.env.configs/nodes/entrante/key.pub")
 K_NOVO=$(sed 's/^0x//' "$SN/.env.configs/nodes/novo/key.pub")
 fato no.entrante.chave_publica "0x$K_ENT"
 rbbcli config set "nodes.entrante.ports+=[\"${PORTA_ENTRANTE}:8545\"]"
 rbbcli config set nodes.entrante.environment.BESU_DISCOVERY_ENABLED=false
-rbbcli config set 'nodes.entrante.environment.BESU_DATA_STORAGE_FORMAT="FOREST"'
+rbbcli config set 'nodes.entrante.environment.BESU_DATA_STORAGE_FORMAT="BONSAI"'
 printf '[\n"enode://%s@novo:30303"\n]\n' "$K_NOVO" > "$SN/volumes/entrante/static-nodes.json"
 rbbcli config render-templates
 cat >> "$SN/docker-compose.override.yml" <<EOF2
   entrante:
     image: ${BESU_IMAGEM_PLUGIN}
+    command: ${BESU_COMANDO_PLUGIN}
     volumes:
       - ${TRAB}/plugin/besu-plugin-permissioning.jar:/opt/besu/plugins/besu-plugin-permissioning.jar:ro
     ports:

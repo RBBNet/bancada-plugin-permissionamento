@@ -32,21 +32,22 @@ fato t09.primeiro_bloco_com_transacoes "${PRIMEIRO_TX:-não encontrado}"
 [ -n "$PRIMEIRO_TX" ] || abortar "não achei o primeiro bloco com transações"
 TX0=$(rpc "$PORTA_VALIDATOR" eth_getBlockByNumber "[\"$(printf '0x%x' "$PRIMEIRO_TX")\",true]" | jq -c '.result.transactions[0] | {hash, from, to}')
 fato t09.primeira_transacao "$TX0"
-R=$(node "$RAIZ/ferramentas/ingress.js" regras "http://localhost:$PORTA_VALIDATOR" $((PRIMEIRO_TX - 1)))
+R=$(node "$RAIZ/ferramentas/ingress.js" regras "http://localhost:$PORTA_WRITER" $((PRIMEIRO_TX - 1)))
 fato t09.regras_no_bloco_anterior "$R"
 
-passo "Preparar o observador: Besu ${BESU_VERSAO_PLUGIN} + plugin, Forest, discovery LIGADO, bootnode = boot"
+passo "Preparar o observador: Besu ${BESU_VERSAO_PLUGIN} + plugin, Bonsai, discovery LIGADO, bootnode = boot"
 rbbcli node create observador
 K_OBS=$(sed 's/^0x//' "$SN/.env.configs/nodes/observador/key.pub")
 K_BOOT=$(sed 's/^0x//' "$SN/.env.configs/nodes/boot/key.pub")
 fato no.observador.chave_publica "0x$K_OBS"
 rbbcli config set "nodes.observador.ports+=[\"${PORTA_OBS}:8545\"]"
-rbbcli config set 'nodes.observador.environment.BESU_DATA_STORAGE_FORMAT="FOREST"'
+rbbcli config set 'nodes.observador.environment.BESU_DATA_STORAGE_FORMAT="BONSAI"'
 rbbcli config set "nodes.observador.environment.BESU_BOOTNODES=\"enode://${K_BOOT}@boot:30303\""
 rbbcli config render-templates
 cat >> "$SN/docker-compose.override.yml" <<EOF2
   observador:
     image: ${BESU_IMAGEM_PLUGIN}
+    command: ${BESU_COMANDO_PLUGIN}
     volumes:
       - ${TRAB}/plugin/besu-plugin-permissioning.jar:/opt/besu/plugins/besu-plugin-permissioning.jar:ro
 EOF2

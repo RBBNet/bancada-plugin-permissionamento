@@ -43,6 +43,7 @@ cat > "$SN/docker-compose.override.yml" <<EOF
 services:
   novo:
     image: ${BESU_IMAGEM_PLUGIN}
+    command: ${BESU_COMANDO_PLUGIN}
     volumes:
       - ${TRAB}/plugin/besu-plugin-permissioning.jar:/opt/besu/plugins/besu-plugin-permissioning.jar:ro
     ports:

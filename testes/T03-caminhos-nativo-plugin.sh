@@ -6,7 +6,7 @@
 # (Ingress.getContractAddress("rules") + Rules; Rules = 0 → recusa), que causava o defeito #2.
 #
 # ATENÇÃO: testa a lógica dos contratos via eth_call. NÃO executa um nó com o plugin.
-# Possível porque os nós usam Forest, que guarda o estado histórico.
+# Consulta o writer, o único nó em Forest, que guarda o estado histórico (os demais usam Bonsai).
 
 fase "Teste T-03: nativo × plugin ${PLUGIN_VERSAO} em blocos anteriores e posteriores às regras (consulta a estados históricos)"
 SN="$TRAB/start-network"
@@ -17,7 +17,7 @@ B_E2=$(bloco_atual "$PORTA_VALIDATOR")
 info "NodeIngress com regras a partir do bloco $BN; AccountIngress a partir do bloco $BC"
 
 caso() {  # caso <id> <bloco> <descrição> <esperado: nativo_no/nativo_tx | plugin_no/plugin_tx> <caminho da rc.1, só registrado>
-  local R; R=$(node "$RAIZ/ferramentas/ingress.js" caminhos "http://localhost:$PORTA_VALIDATOR" "$2" "$V" "$B")
+  local R; R=$(node "$RAIZ/ferramentas/ingress.js" caminhos "http://localhost:$PORTA_WRITER" "$2" "$V" "$B")
   echo "$R" >> "$EXEC_DIR/caminhos.jsonl"
   verificar "$1" "bloco $2 — $3 (nativo nó/tx | plugin ${PLUGIN_VERSAO} nó/tx)" "$4" \
     "$(jq -r '"\(.nativo_no)/\(.nativo_tx) | \(.plugin_no)/\(.plugin_tx)"' <<<"$R")" "$R"

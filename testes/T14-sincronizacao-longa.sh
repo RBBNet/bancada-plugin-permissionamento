@@ -23,22 +23,21 @@ rbbcli() { em "$SN" executar "rbb-cli $*" ./rbb-cli "$@"; }
 fatov() { jq -r --arg k "$1" 'select(.tipo=="fato" and .chave==$k) | .valor' "$EXEC_DIR/fatos.jsonl" | tail -1; }
 LOG_PERM_TARDIO="$SN/volumes/tardio/logs/besu_permissionamento.log"
 
-passo "Liberar memória: parar o writer (o 'candidato' do T-12 será o único par do novo nó)"
-em "$SN" executar "parar writer" docker compose stop writer
 
-passo "Preparar o nó 'tardio': Besu ${BESU_VERSAO_PLUGIN} + plugin, Forest, discovery desligado, static-node só para o 'candidato'"
+passo "Preparar o nó 'tardio': Besu ${BESU_VERSAO_PLUGIN} + plugin, Bonsai, discovery desligado, static-node só para o 'candidato'"
 rbbcli node create tardio
 K_TARDIO=$(sed 's/^0x//' "$SN/.env.configs/nodes/tardio/key.pub")
 K_CAND=$(sed 's/^0x//' "$SN/.env.configs/nodes/candidato/key.pub")
 fato no.tardio.chave_publica "0x$K_TARDIO"
 rbbcli config set "nodes.tardio.ports+=[\"${PORTA_TARDIO}:8545\"]"
 rbbcli config set nodes.tardio.environment.BESU_DISCOVERY_ENABLED=false
-rbbcli config set 'nodes.tardio.environment.BESU_DATA_STORAGE_FORMAT="FOREST"'
+rbbcli config set 'nodes.tardio.environment.BESU_DATA_STORAGE_FORMAT="BONSAI"'
 printf '[\n"enode://%s@candidato:30303"\n]\n' "$K_CAND" > "$SN/volumes/tardio/static-nodes.json"
 rbbcli config render-templates
 cat >> "$SN/docker-compose.override.yml" <<EOF2
   tardio:
     image: ${BESU_IMAGEM_PLUGIN}
+    command: ${BESU_COMANDO_PLUGIN}
     volumes:
       - ${TRAB}/plugin/besu-plugin-permissioning.jar:/opt/besu/plugins/besu-plugin-permissioning.jar:ro
 EOF2
@@ -54,10 +53,10 @@ BV=$(bloco_atual "$PORTA_VALIDATOR")
 fato t14.bloco_antes_do_cadastro_candidato "${B_ANTES_CAND:-?}"
 fato t14.altura_da_cadeia_ao_subir "$BV"
 [ -n "$B_ANTES_CAND" ] || abortar "fato t12.bloco_antes_do_cadastro_candidato ausente (o T-14 depende do T-12)"
-R=$(node "$RAIZ/ferramentas/ingress.js" caminhos "http://localhost:$PORTA_VALIDATOR" "$B_ANTES_CAND" "0x$K_TARDIO" "0x$K_CAND")
+R=$(node "$RAIZ/ferramentas/ingress.js" caminhos "http://localhost:$PORTA_WRITER" "$B_ANTES_CAND" "0x$K_TARDIO" "0x$K_CAND")
 echo "$R" >> "$EXEC_DIR/caminhos.jsonl"
 verificar T-14a "Ingress de nós no bloco $B_ANTES_CAND ($(( B_ANTES_CAND * 100 / BV ))% da cadeia): tardio → candidato" "recusa" "$(jq -r .nativo_no <<<"$R")" "$R"
-R=$(node "$RAIZ/ferramentas/ingress.js" caminhos "http://localhost:$PORTA_VALIDATOR" "$BV" "0x$K_TARDIO" "0x$K_CAND")
+R=$(node "$RAIZ/ferramentas/ingress.js" caminhos "http://localhost:$PORTA_WRITER" "$BV" "0x$K_TARDIO" "0x$K_CAND")
 echo "$R" >> "$EXEC_DIR/caminhos.jsonl"
 verificar T-14b "Ingress de nós no bloco atual ($BV): tardio → candidato" "permite" "$(jq -r .nativo_no <<<"$R")" "$R"
 
