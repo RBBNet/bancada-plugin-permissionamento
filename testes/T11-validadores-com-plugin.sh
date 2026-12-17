@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # T-11: validadores migrando para o plugin, um a um — o caminho real da mainnet.
 #
-# 1. A rede passa de 1 para 4 validadores. Os novos entram NATIVOS (Besu ${BESU_VERSAO_INICIAL}):
-#    um validador novo já com o plugin não consegue entrar na rede (T-08/T-09, issue do plugin).
+# 1. A rede passa de 1 para 4 validadores. Os novos entram NATIVOS (Besu ${BESU_VERSAO_INICIAL}), que é o
+#    caminho real da mainnet: os validadores existentes são migrados; a entrada de nós novos já com o
+#    plugin é testada no T-08, no T-09 e no T-14.
 #    Cada um é cadastrado no NodeRulesV2 (Validator) e votado pelos validadores atuais
 #    (qbft_proposeValidatorVote), como no roteiro da RBB. Com 4 validadores o QBFT tolera 1 falha.
 # 2. Os 4 validadores são migrados para o Besu ${BESU_VERSAO_PLUGIN} + plugin, um por vez, mantendo
@@ -38,7 +39,7 @@ for v in v2 v3 v4; do
   fato "no.$v.endereco" "$(cat "$SN/.env.configs/nodes/$v/node.id")"
   rbbcli config set "nodes.$v.ports+=[\"$(porta_de "$v"):8545\"]"
   rbbcli config set "nodes.$v.environment.BESU_DISCOVERY_ENABLED=false"
-  rbbcli config set "nodes.$v.environment.BESU_DATA_STORAGE_FORMAT=\"FOREST\""
+  rbbcli config set "nodes.$v.environment.BESU_DATA_STORAGE_FORMAT=\"BONSAI\""
   # static-nodes: boot e todos os validadores anteriores (os validadores da RBB se conectam entre si)
   printf '[\n%s\n]\n' "$(for e in $anteriores; do printf '"%s",\n' "$e"; done | sed '$ s/,$//')" > "$SN/volumes/$v/static-nodes.json"
   anteriores="$anteriores enode://${K}@${v}:30303"
@@ -80,6 +81,7 @@ migrar_validador() {  # migrar_validador <nome> <índice>
   cat >> "$SN/docker-compose.override.yml" <<EOF
   $v:
     image: ${BESU_IMAGEM_PLUGIN}
+    command: ${BESU_COMANDO_PLUGIN}
     volumes:
       - ${TRAB}/plugin/besu-plugin-permissioning.jar:/opt/besu/plugins/besu-plugin-permissioning.jar:ro
 EOF
@@ -98,6 +100,10 @@ EOF
   esperar_ate "'$v' (plugin) propor um bloco" 120 propos_depois_de "$(endereco_de "$v")" "$bm" || true
   verificar_que "T-11.$i-c" "validador '$v' (plugin) volta a propor blocos" "último bloco proposto > $bm" \
     "último bloco proposto: $(ultimo_proposto "$(endereco_de "$v")")" propos_depois_de "$(endereco_de "$v")" "$bm"
+  # convivência 25.x × 26.x no QBFT (--Xbft-legacy-protocol-encoding): nenhum erro de decodificação de
+  # mensagens em nenhum nó em execução, nativo ou migrado
+  local rlp; rlp=$(cd "$SN" && docker compose logs --since 5m 2>/dev/null | grep -c 'RLPException' || true)
+  verificar "T-11.$i-f" "nenhum RLPException nos logs da rede nos últimos 5 min (convivência QBFT 25.x × 26.x)" "0" "$rlp"
   local R; R=$(node "$RAIZ/ferramentas/tx.js" "http://localhost:$p" "$CONTA_ADMIN_CHAVE")
   echo "$R" >> "$EXEC_DIR/transacoes.jsonl"
   verificar "T-11.$i-d" "transação de conta permitida enviada ao validador '$v' (plugin)" "MINERADA, status 1" \

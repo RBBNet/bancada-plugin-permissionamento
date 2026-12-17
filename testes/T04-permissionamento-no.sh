@@ -17,13 +17,13 @@ PORTA_NOVO=${PORTA_NOVO:-20004}
 LOG_BOOT="$SN/volumes/boot/logs/besu_permissionamento.log"
 rbbcli() { em "$SN" executar "rbb-cli $*" ./rbb-cli "$@"; }
 
-passo "Preparar o nó novo (mesma receita do writer: discovery desligado, static-node para o boot, Forest)"
+passo "Preparar o nó novo (mesma receita do writer: discovery desligado, static-node para o boot, Bonsai)"
 rbbcli node create novo
 K_NOVO=$(sed 's/^0x//' "$SN/.env.configs/nodes/novo/key.pub")
 fato no.novo.chave_publica "0x$K_NOVO"
 rbbcli config set "nodes.novo.ports+=[\"${PORTA_NOVO}:8545\"]"
 rbbcli config set nodes.novo.environment.BESU_DISCOVERY_ENABLED=false
-rbbcli config set 'nodes.novo.environment.BESU_DATA_STORAGE_FORMAT="FOREST"'
+rbbcli config set 'nodes.novo.environment.BESU_DATA_STORAGE_FORMAT="BONSAI"'
 ENODE_BOOT="enode://$(sed 's/^0x//' "$SN/.env.configs/nodes/boot/key.pub")@boot:30303"
 printf '[\n"%s"\n]\n' "$ENODE_BOOT" > "$SN/volumes/novo/static-nodes.json"
 rbbcli config render-templates

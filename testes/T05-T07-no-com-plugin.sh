@@ -43,6 +43,7 @@ cat > "$SN/docker-compose.override.yml" <<EOF
 services:
   novo:
     image: ${BESU_IMAGEM_PLUGIN}
+    command: ${BESU_COMANDO_PLUGIN}
     volumes:
       - ${TRAB}/plugin/besu-plugin-permissioning.jar:/opt/besu/plugins/besu-plugin-permissioning.jar:ro
     ports:
@@ -84,11 +85,18 @@ verificar_que T-05g "nó novo (plugin) reconectado ao boot" "≥ 1 par" "$(pares
 bv=$(bloco_atual "$PORTA_VALIDATOR"); bn=$(bloco_atual "$PORTA_NOVO")
 verificar_que T-05h "nó novo (plugin) sincronizado com o validator" "diferença ≤ 1 bloco" "validator $bv, novo $bn" \
   acompanha "$PORTA_VALIDATOR" "$PORTA_NOVO"
-info "log de permissionamento do nó novo, só linhas escritas após a migração (plugin): regras e decisão sobre o boot"
-perm_depois | grep -E "Resolved (AccountRules|NodeRules)|enode://$K_BOOT" \
+info "log de permissionamento do nó novo, só linhas escritas após a migração (plugin): decisão sobre o boot"
+perm_depois | grep -E "enode://$K_BOOT" \
   | grep -v Checking | head -4 | cut -c1-240 | sed 's/^/    │ /'
-verificar T-05i "plugin resolveu o NodeRules do gen02 pelo Ingress" "$(minusculo "$(jq -r 'select(.chave=="gen02.node_rules_v2") | .valor' "$EXEC_DIR/fatos.jsonl" | tail -1)")" \
-  "$(minusculo "$(perm_depois | grep -o 'Resolved NodeRules contract address: 0x[0-9a-fA-F]*' | tail -1 | grep -o '0x.*')")"
+# Desde a v1.0.0-rc.2 (PR #5) o plugin consulta o Ingress diretamente e não resolve mais o Rules;
+# a linha "Resolved NodeRules contract address" deixou de existir. No lugar, conferimos o caminho
+# novo de antes da sincronização (PR #11): nós fixos lidos do static-nodes.json e a trava de "sincronizado".
+verificar T-05i "plugin carregou os nós fixos (static-nodes.json: o boot) para o período antes da sincronização" \
+  "Loaded 1 fixed node(s)" "$(grep -o 'Loaded [0-9]* fixed node(s)' <<<"$(cd "$SN" && docker compose logs novo 2>/dev/null)" | tail -1)"
+log_novo_tem() { grep -q "$1" <<<"$(cd "$SN" && docker compose logs novo 2>/dev/null)"; }
+esperar_ate "plugin do nó novo registrar que sincronizou" 60 log_novo_tem 'Node reached sync' || true
+verificar T-05i2 "plugin registrou que o nó sincronizou (a partir daí o NodeRules decide)" "sim" \
+  "$(grep -c 'Node reached sync. Node permissioning is now decided by the NodeRules contract' <<<"$(cd "$SN" && docker compose logs novo 2>/dev/null)" | grep -q '^[1-9]' && echo sim || echo não)"
 verificar T-05j "após a migração, o permissionamento do nó novo permitiu a conexão com o boot" "sim" \
   "$(perm_depois | grep -c "Permitted enode://$K_NOVO.*-> enode://$K_BOOT\|Permitted enode://$K_BOOT.*-> enode://$K_NOVO" | grep -q '^[1-9]' && echo sim || echo não)"
 
@@ -112,15 +120,18 @@ verificar T-07 "transação de conta não cadastrada, enviada pelo nó com plugi
   'RECUSADA: -32007 Sender account not authorized to send transactions' \
   "$(jq -r .resumo <<<"$R")" "$R"
 
-passo "Métricas do plugin (o release v1.0.0-rc.1 documenta besu_permissioning_transactions_total_checked etc.)"
+passo "Métricas do plugin (regressão de ${ISSUE_PLUGIN_METRICAS:-#3}: nomes documentados no README da ${PLUGIN_VERSAO})"
 METRICAS=$(curl -s -m 10 "localhost:${PORTA_METRICAS_NOVO}/metrics" | grep -i "permissioning" | grep -v '^#')
 sed 's/^/    │ /' <<<"$METRICAS" | head -8
-NOMES=$(cut -d'{' -f1 <<<"$METRICAS" | cut -d' ' -f1 | sort -u | tr '\n' ' ')
-observar T-07m "nomes das métricas de permissionamento" \
-  "besu_permissioning_transactions_total_checked (e demais nomes do release)" \
-  "$(grep -q '^besu_permissioning_transactions_total_checked' <<<"$METRICAS" && echo "besu_permissioning_transactions_total_checked (e demais nomes do release)" || echo "${NOMES:-nenhuma métrica com 'permissioning'}")"
-metrica() { grep "^[a-z_]*$1 " <<<"$METRICAS" | awk '{print int($2)}' | head -1; }
-NEG=$(metrica onchain_transaction_check_count_denied_total); PER=$(metrica onchain_transaction_check_count_permitted_total)
-verificar_que T-07n "contadores do plugin refletem os testes: 1 recusa (T-07) e ≥ 2 permissões (T-06 no pool + na importação do bloco)" \
-  "recusadas = 1, permitidas ≥ 2" "recusadas = ${NEG:-?}, permitidas = ${PER:-?}" \
-  test "${NEG:-0}" -eq 1 -a "${PER:-0}" -ge 2
+NOMES=$(cut -d'{' -f1 <<<"$METRICAS" | cut -d' ' -f1 | sort -u | tr '\n' ' ' | sed 's/ $//')
+ESPERADOS="besu_permissioning_nodes_checked_total besu_permissioning_nodes_denied_total besu_permissioning_nodes_permitted_total besu_permissioning_transactions_checked_total besu_permissioning_transactions_denied_total besu_permissioning_transactions_permitted_total"
+verificar T-07m "nomes das métricas de permissionamento expostas = os 6 documentados (regressão de ${ISSUE_PLUGIN_METRICAS:-#3})" \
+  "$ESPERADOS" "${NOMES:-nenhuma métrica com 'permissioning'}"
+metrica() { grep "^besu_permissioning_$1 " <<<"$METRICAS" | awk '{print int($2)}' | head -1; }
+NEG=$(metrica transactions_denied_total); PER=$(metrica transactions_permitted_total); CHK=$(metrica transactions_checked_total)
+# Na 25.12.0 a recusa do T-07 era contada 1 vez; na 26.12.0, 2 vezes (a mesma transação passa duas vezes
+# pelo permissionamento na entrada do pool). O que importa é que os contadores andem e fechem.
+verificar_que T-07n "contadores do plugin refletem os testes: ≥ 1 recusa (T-07), ≥ 2 permissões (T-06 no pool + na importação do bloco) e checadas = permitidas + recusadas" \
+  "recusadas ≥ 1, permitidas ≥ 2, checadas = soma" "recusadas = ${NEG:-?}, permitidas = ${PER:-?}, checadas = ${CHK:-?}" \
+  test "${NEG:-0}" -ge 1 -a "${PER:-0}" -ge 2 -a "${CHK:-0}" -eq $(( ${NEG:-0} + ${PER:-0} ))
+observar T-07o "vezes que a transação recusada do T-07 passou pelo plugin (na 25.12.0 era 1)" "1" "${NEG:-?}"

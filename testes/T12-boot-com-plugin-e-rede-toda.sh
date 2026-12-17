@@ -3,9 +3,9 @@
 #
 # 1. O boot é migrado para o Besu ${BESU_VERSAO_PLUGIN} + plugin (mantendo chave e banco).
 # 2. Um nó novo ("candidato"), NATIVO (Besu ${BESU_VERSAO_INICIAL}) e NÃO cadastrado, tenta conectar ao
-#    boot. Especificação: o PLUGIN do boot recusa (no T-04 quem recusou foi um boot nativo; no T-08 o
-#    pedido nem chegou ao destino). O candidato é nativo de propósito: um nó novo com o plugin não
-#    consegue entrar na rede (T-08/T-09, issue #2 do plugin), e aqui o que se testa é o lado do boot.
+#    boot. Especificação: o PLUGIN do boot recusa (no T-04 quem recusou foi um boot nativo). O candidato
+#    é nativo de propósito: aqui o que se testa é o lado do boot (o lado de um nó novo com o plugin é
+#    testado no T-08, no T-09 e no T-14).
 # 3. Após o cadastro, o plugin do boot permite: o candidato conecta e baixa a cadeia.
 # 4. Writer e candidato são migrados para o plugin: a rede inteira fica no plugin. Verificações finais.
 
@@ -25,6 +25,7 @@ migrar_no() {  # migrar_no <nome> <porta> — Besu ${BESU_VERSAO_PLUGIN} + plugi
   cat >> "$SN/docker-compose.override.yml" <<EOF
   $n:
     image: ${BESU_IMAGEM_PLUGIN}
+    command: ${BESU_COMANDO_PLUGIN}
     volumes:
       - ${TRAB}/plugin/besu-plugin-permissioning.jar:/opt/besu/plugins/besu-plugin-permissioning.jar:ro
 EOF
@@ -55,7 +56,7 @@ K_CAND=$(sed 's/^0x//' "$SN/.env.configs/nodes/candidato/key.pub")
 fato no.candidato.chave_publica "0x$K_CAND"
 rbbcli config set "nodes.candidato.ports+=[\"${PORTA_CAND}:8545\"]"
 rbbcli config set nodes.candidato.environment.BESU_DISCOVERY_ENABLED=false
-rbbcli config set 'nodes.candidato.environment.BESU_DATA_STORAGE_FORMAT="FOREST"'
+rbbcli config set 'nodes.candidato.environment.BESU_DATA_STORAGE_FORMAT="BONSAI"'
 printf '[\n"enode://%s@boot:30303"\n]\n' "$K_BOOT" > "$SN/volumes/candidato/static-nodes.json"
 rbbcli config render-templates
 em "$SP" executar "consultar se o candidato está cadastrado" node node-rules-v2.js isNodeActive "0x${K_CAND:0:64}" "0x${K_CAND:64:64}"
@@ -77,6 +78,7 @@ verificar_que T-12e "PLUGIN do boot recusou o candidato (log TRACE do boot)" \
 verificar T-12f "candidato parado no bloco 0" "0" "$(bloco_atual "$PORTA_CAND")"
 
 passo "Cadastrar o candidato e esperar ele conectar e baixar a cadeia"
+fato t12.bloco_antes_do_cadastro_candidato "$(bloco_atual "$PORTA_VALIDATOR")"
 em "$SP" executar "addLocalNode candidato (Writer)" node node-rules-v2.js addLocalNode "0x${K_CAND:0:64}" "0x${K_CAND:64:64}" Writer candidato
 estado E11 "E10 + candidato (nativo) cadastrado no NodeRulesV2"
 ESTADO_ATUAL="E11"

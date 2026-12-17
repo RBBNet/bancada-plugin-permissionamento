@@ -72,5 +72,7 @@ bv=$(bloco_atual "$PORTA_VALIDATOR"); bb=$(bloco_atual "$PORTA_BOOT"); bw=$(bloc
 verificar_que E1-04 "boot e writer acompanham o validator" "diferença ≤ 1 bloco" "validator $bv, boot $bb, writer $bw" \
   acompanha "$PORTA_VALIDATOR" "$PORTA_BOOT" "$PORTA_WRITER"
 verificar E1-05 "versão do Besu no boot" "besu/v${BESU_VERSAO_INICIAL}" "$(rpc "$PORTA_BOOT" web3_clientVersion | jq -r .result | cut -d/ -f1-2)"
+verificar E1-07 "formato de armazenamento do boot e do writer" "Bonsai/Forest" \
+  "$(cd "$SN" && docker compose logs boot 2>/dev/null | grep -o 'Data storage: [A-Za-z]*' | head -1 | cut -d' ' -f3)/$(cd "$SN" && docker compose logs writer 2>/dev/null | grep -o 'Data storage: [A-Za-z]*' | head -1 | cut -d' ' -f3)"
 verificar E1-06 "versão do Besu no writer" "besu/v${BESU_VERSAO_INICIAL}" "$(rpc "$PORTA_WRITER" web3_clientVersion | jq -r .result | cut -d/ -f1-2)"
 estado E1 "gen01 ativo: validator, boot e writer permitidos; admin master ${CONTA_ADMIN_ENDERECO}"

@@ -38,10 +38,11 @@ for n in validator writer; do printf '[\n"%s"\n]\n' "$ENODE_BOOT" > "$SN/volumes
 info "static-nodes: $ENODE_BOOT"
 
 passo "Ajustes deliberados em relação ao roteiro"
-desvio "BESU_DATA_STORAGE_FORMAT=FOREST nos três nós: a 25.5.0 usa BONSAI por padrão, o start-network não define o formato, e a mainnet da RBB usa Forest"
-for n in validator boot writer; do
-  rbbcli config set "nodes.$n.environment.BESU_DATA_STORAGE_FORMAT=\"FOREST\""
+desvio "formato de armazenamento explícito, como na mainnet da RBB: BONSAI no validator e no boot (e em todos os nós criados depois), FOREST só no writer, que guarda o estado histórico usado nas consultas a blocos antigos (T-03, T-09, T-14)"
+for n in validator boot; do
+  rbbcli config set "nodes.$n.environment.BESU_DATA_STORAGE_FORMAT=\"BONSAI\""
 done
+rbbcli config set "nodes.writer.environment.BESU_DATA_STORAGE_FORMAT=\"FOREST\""
 desvio "log.xml: console e besu_info.log passam a incluir WARN (o original só grava INFO e ERROR), o novo besu_bancada.log reúne ERROR..DEBUG com logger e thread, e o besu_permissionamento.log (sem rotação, porque os testes contam linhas a partir de uma posição no arquivo) grava TRACE dos pacotes de permissionamento (nativo e plugin), onde o Besu registra cada decisão de conexão com os enodes"
 python3 - "$SN/.env.configs/log.xml" <<'PY'
 import sys
@@ -96,7 +97,7 @@ verificar E0-01 "versão do Besu no validator" "besu/v${BESU_VERSAO_INICIAL}" \
   "$(rpc "$PORTA_VALIDATOR" web3_clientVersion | jq -r .result | cut -d/ -f1-2)"
 esperar_ate "log do validator informar o formato de armazenamento" 60 \
   bash -c "cd '$SN' && docker compose logs validator 2>/dev/null | grep -q 'Data storage:'"
-verificar E0-02 "formato de armazenamento do validator" "Forest" \
+verificar E0-02 "formato de armazenamento do validator" "Bonsai" \
   "$(cd "$SN" && docker compose logs validator 2>/dev/null | grep -o 'Data storage: [A-Za-z]*' | head -1 | cut -d' ' -f3)"
 b1=$(bloco_atual "$PORTA_VALIDATOR"); sleep 10; b2=$(bloco_atual "$PORTA_VALIDATOR")
 verificar_que E0-03 "validator produz blocos (QBFT, período de 4 s)" "avanço ≥ 2 blocos em 10 s" "$b1 → $b2" \
