@@ -114,9 +114,11 @@ verificar_que T-14e "DURANTE a sincronização (antes da trava), o tardio não p
   test "${MIN_ANTES:-0}" -ge 1 -a "$(conta 'not permitted to maintain ongoing connection' "$ATE_TRAVA")" -eq 0 -a "$(conta DENIED "$ATE_TRAVA")" -eq 0
 verificar_que T-14f "plugin do tardio registrou que sincronizou (a partir daí o NodeRules decide)" "≥ 1 linha 'Node reached sync'" \
   "${TRAVA_TS:-nenhuma}" test -n "$TRAVA_TS"
-# A trava fecha quando o Besu se declara sincronizado, o que admite alguns blocos de atraso (o nativo
-# fazia o mesmo). Se o próprio cadastro do nó estiver nesses blocos, a 1ª decisão do contrato o recusa.
-observar T-14h "logo após a trava, o contrato decide sobre uma cabeça ainda atrasada: o tardio foi cadastrado depois do bloco $(fatov t14.bloco_antes_do_cadastro_tardio) e a trava fechou com ele no bloco ${BLOCO_TRAVA:-?}" \
+# A trava fecha quando o Besu declara isInSync(): cabeça local a ≤ 5 blocos (DEFAULT_IN_SYNC_TOLERANCE) da
+# altura estimada do melhor par (o nativo fazia o mesmo). Se o cadastro do próprio nó estiver nesses últimos
+# blocos, a 1ª decisão do contrato o recusa; o Besu tenta de novo o static node em ~60 s. O "bloco na trava"
+# abaixo é a última amostra (1 s) antes dela: a importação final pode ter acontecido no intervalo.
+observar T-14h "logo após a trava (cabeça local a ≤ 5 blocos da rede), o contrato decide antes de enxergar o cadastro do tardio, feito depois do bloco $(fatov t14.bloco_antes_do_cadastro_tardio) (última amostra antes da trava: bloco ${BLOCO_TRAVA:-?})" \
   "0 'DENIED'; 0 amostra(s) sem par" \
   "$(conta DENIED "$APOS_TRAVA") 'DENIED'; $ZEROS_DEPOIS amostra(s) sem par$( [ -n "$RECON" ] && echo "; reconectado em até ${RECON} s após a trava")"
 conectado_e_sincronizado() { tem_pares "$PORTA_TARDIO" 1 && acompanha "$PORTA_VALIDATOR" "$PORTA_TARDIO"; }
