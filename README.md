@@ -83,6 +83,37 @@ As execuções com a v1.0.0-rc.1 (até o commit `f2de944`) tinham T-08, T-09 e T
 Toda diferença deliberada em relação ao roteiro oficial é impressa na execução como
 "DESVIO DO ROTEIRO" e listada no relatório.
 
+## Cenário de migração (`executar-migracao.sh`)
+
+O cenário acima testa o plugin. Este testa o **procedimento de migração** que cada partícipe vai executar, numa rede mais próxima da real: uma pasta do `start-network` por nó, configurada só pelo `rbb-cli` conforme o [roteiro de adição de nós](https://github.com/RBBNet/rbb/blob/master/roteiro_adicao_nos.md), com redes Docker separadas no papel da Internet e da rede interna de cada organização.
+
+```bash
+./executar-migracao.sh                  # tudo, e derruba a rede ao final
+MANTER_REDE=1 ./executar-migracao.sh    # mantém a rede de pé
+ATE=01 ./executar-migracao.sh           # para depois da fase indicada (desenvolvimento)
+```
+
+No GitHub: *Actions* → *Bancada* → *Run workflow*, com o cenário `migracao`.
+
+| Organização | Nós |
+|---|---|
+| A (associado) | `boot01`, `validator01`, `writer01`, `observer-boot01` |
+| B (associado) | `boot01`, `validator01` |
+| C e D (associados) | `validator01` |
+| P (parceiro) | `writer01`, que só conhece os boots pelo `genesis.json` |
+| Q e R (parceiros) | `writer01`, nós de teste da fase M3 |
+
+| Fase | O que faz |
+|---|---|
+| M1 | Rede atual: Besu 25.5.0 nativo e `start-network` v1.2.0. Os 4 validadores nascem no gênese; o segundo boot, o writer de parceiro e o observer-boot entram depois |
+| M2 | Cada máquina atualiza o `start-network` (commit `START_NETWORK_NOVO_COMMIT`, ainda sem release) e migra o seu nó para o Besu 26.12.0 com o plugin, uma por vez. Há nós que mantêm o banco e nós que ressincronizam do zero de FOREST para BONSAI |
+| M3 | Writer de parceiro sincronizando do zero com os boots só no `genesis.json`, que o plugin v1.0.0-rc.2 não lê: discovery ligado, caso adverso com um par que não é boot e, como comparação, discovery desligado |
+| M4 | Volta de um validador e de um writer para o Besu 25.5.0 e dois esquecimentos: `IMAGE_BESU` antiga e jar ausente |
+
+O procedimento de cada máquina está nas funções `migrar_maquina` (`migracao/02-migrar-rede.sh`) e `voltar_maquina` (`migracao/04-rollback.sh`).
+
+Limites: a cadeia tem algumas centenas de blocos e a sincronização leva segundos. O firewall do roteiro (seção 9) não é reproduzido, só o isolamento entre a rede interna de cada organização e as demais.
+
 ## Estado
 
 Em construção. Primeira meta: montar automaticamente a rede básica do
