@@ -38,6 +38,9 @@ lista_json() { local IFS=$'\n'; printf '%s\n' "$@" | jq -R . | jq -sc 'map(selec
 rbbcli() { local m="$1"; shift; LINHAS_SAIDA=0 em "$MAQ/$m" executar "$m: rbb-cli $1 $2" ./rbb-cli "$@"; }
 dc()     { local m="$1"; shift; em "$MAQ/$m" executar "$m: docker compose $1" docker compose "$@"; }
 log_no() { (cd "$MAQ/$1" && docker compose logs --no-log-prefix ${2:+--since "$2"} "$(no_de "$1")" 2>/dev/null); }
+# log_tem <máquina> <texto> — lê o log inteiro: com pipefail, "log_no | grep -q" falha quando o grep acha o texto
+# cedo e fecha o pipe com o docker compose ainda escrevendo (log grande, nó em laço de reinício)
+log_tem() { [ "$(log_no "$1" | grep -c -- "$2")" -gt 0 ]; }
 arq_log_perm() { echo "$MAQ/$1/volumes/$(no_de "$1")/logs/besu_permissionamento.log"; }
 versao_no() { rpc "${PORTA[$1]}" web3_clientVersion | jq -r .result | cut -d/ -f1-2; }
 formato_no() { jq -r '.v2.format // .v1.format // .format // empty' "$MAQ/$1/volumes/$(no_de "$1")/DATABASE_METADATA.json" 2>/dev/null; }
@@ -122,6 +125,8 @@ nomes_pares() {
   done
   tr ' ' '\n' <<<"$saida" | sed '/^$/d' | sort | tr '\n' ' ' | sed 's/ $//'
 }
+# pares_por_sentido <máquina> → "N de entrada, N de saída" (entrada = foi o outro nó que abriu a conexão)
+pares_por_sentido() { rpc "${PORTA[$1]}" admin_peers | jq -r '[.result[]?.network.inbound] | "\(map(select(.)) | length) de entrada, \(map(select(. | not)) | length) de saída"'; }
 conectado_a() { local alvo; for alvo in "${@:2}"; do grep -qw -- "$alvo" <<<"$(nomes_pares "$1")" || return 1; done; }
 
 RPC_REFERENCIA() { echo "${PORTA[$REF]}"; }

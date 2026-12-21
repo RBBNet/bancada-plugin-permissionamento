@@ -18,7 +18,7 @@ voltar_maquina() {  # voltar_maquina <máquina>
     rbbcli "$m" config render-templates; dc "$m" up -d
     esperar_ate "$m se recusar a abrir o banco" 60 bash -c "cd '$MAQ/$m' && docker compose logs 2>/dev/null | grep -q 'is lower than version'" || true
     verificar "M4-$m-c" "banco FOREST: sem BESU_VERSION_COMPATIBILITY_PROTECTION=false, o Besu ${BESU_VERSAO_INICIAL} se recusa a subir" "recusa" \
-      "$(log_no "$m" | grep -q 'is lower than version' && echo recusa || echo "não recusou")"
+      "$(log_tem "$m" 'is lower than version' && echo recusa || echo "não recusou")"
     descer "$m"
     rbbcli "$m" config set "nodes[\"$n\"].environment.BESU_VERSION_COMPATIBILITY_PROTECTION=false"
   fi
@@ -43,7 +43,7 @@ rbbcli q-writer01 config render-templates
 dc q-writer01 up -d
 sleep 30
 verificar M4-05 "IMAGE_BESU antiga com o start-network novo: o nó não sobe (a 25.5.0 não carrega o plugin)" "RPC não responde; NoClassDefFoundError no log" \
-  "RPC $(responde "${PORTA[q-writer01]}" && echo responde || echo "não responde"); $(log_no q-writer01 | grep -q NoClassDefFoundError && echo "NoClassDefFoundError no log" || echo "sem a mensagem esperada")"
+  "RPC $(responde "${PORTA[q-writer01]}" && echo responde || echo "não responde"); $(log_tem q-writer01 NoClassDefFoundError && echo "NoClassDefFoundError no log" || echo "sem a mensagem esperada")"
 descer q-writer01
 
 passo "Plugin esquecido (pasta plugins/ sem o jar)"
@@ -52,5 +52,5 @@ rm -f "$MAQ/q-writer01/plugins/besu-plugin-permissioning.jar"
 dc q-writer01 up -d
 sleep 30
 verificar M4-04 "sem o jar, o nó não sobe (em vez de subir sem permissionamento)" "RPC não responde; 'requested plugins were not found' no log" \
-  "RPC $(responde "${PORTA[q-writer01]}" && echo responde || echo "não responde"); $(log_no q-writer01 | grep -q 'requested plugins were not found' && echo "'requested plugins were not found' no log" || echo "sem a mensagem esperada")"
+  "RPC $(responde "${PORTA[q-writer01]}" && echo responde || echo "não responde"); $(log_tem q-writer01 'requested plugins were not found' && echo "'requested plugins were not found' no log" || echo "sem a mensagem esperada")"
 descer q-writer01

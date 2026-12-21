@@ -113,11 +113,21 @@ verificar_que M3-06 "discovery desligado + boots no static-nodes.json: sincroniz
 descer r-writer01
 
 passo "Discovery DESLIGADO também no writer que os boots já listam no próprio genesis.json (p-writer01, roteiro 10.3)"
+info "o writer não procura ninguém; só entra na rede se um boot ligar para ele"
 descer p-writer01; apagar_dados p-writer01
 rbbcli p-writer01 config set "nodes[\"$W\"].environment.BESU_DISCOVERY_ENABLED=false"
 subir p-writer01
 observar_no p-writer01 90
-verificar M3-08 "nem com os boots listando o writer: não encontra par nem sai do bloco 0 em 90 s" "0 pares, bloco 0" \
+# Depende do que os boots ainda têm em memória, por isso é observação e não verificação.
+observar M3-08 "boots que falaram há pouco com o writer (com o discovery dele ligado) ainda ligam para ele" "2 de entrada, 0 de saída" "$(pares_por_sentido p-writer01)"
+fato M3-08.bloco "$(bloco_atual "${PORTA[p-writer01]}") de $(bloco_atual "${PORTA[$REF]}")"
+
+passo "O mesmo writer, com os boots reiniciados enquanto ele estava fora"
+descer p-writer01; apagar_dados p-writer01
+for m in a-boot01 b-boot01; do descer "$m"; subir "$m"; esperar_ate "$m em dia" 180 em_dia "$m" || true; done
+subir p-writer01
+observar_no p-writer01 90
+verificar M3-10 "boots reiniciados: listar o writer no genesis.json dos boots não basta; não encontra par nem sai do bloco 0 em 90 s" "0 pares, bloco 0" \
   "$MAX_PARES pares, bloco $(bloco_atual "${PORTA[p-writer01]}")"
 rbbcli p-writer01 config set "nodes[\"$W\"].environment.BESU_DISCOVERY_ENABLED=true"
 descer p-writer01; subir p-writer01
