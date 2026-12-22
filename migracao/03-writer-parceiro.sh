@@ -77,9 +77,11 @@ passo "Caso adverso: um par que não é boot conecta antes da importação do hi
 info "com um par assim, a regra do Besu deixa de valer e o contrato decide, no estado antigo, também sobre os boots"
 subir p-writer01
 esperar_ate "p-writer01 em dia" 180 em_dia p-writer01 || true
-# O caso só vale se o par conectar durante a importação do histórico, que dura poucos segundos. A prova é uma recusa
-# do contrato durante a importação: com só os boots conectados, a regra do Besu libera e ele nem é consultado.
+# O caso só vale se o par conectar durante a importação do histórico, que dura poucos segundos. A prova é o contrato
+# recusar um boot durante a importação: com só os boots conectados, a regra do Besu os libera antes de ele decidir.
+# O próprio par também pode ser recusado e cair nesse momento, então os pares do fim não servem de prova.
 recusas_na_importacao() { tail -n +"$((LINHAS_ANTES + 1))" "$(arq_log_perm q-writer01)" | grep 'importBlock.*Rejected'; }
+recusas_de_boot() { recusas_na_importacao | grep -E "$(chave_pub a-boot01)|$(chave_pub b-boot01)"; }
 for tentativa in 1 2 3 4 5; do
   [ "$tentativa" -gt 1 ] && descer q-writer01
   apagar_dados q-writer01
@@ -90,13 +92,12 @@ for tentativa in 1 2 3 4 5; do
     [ "$r" = true ] && { PEDIDO="aceito com q-writer01 no bloco $(bloco_atual "${PORTA[q-writer01]}")"; break; }; sleep 0.2
   done
   fato "M3-terceiro.admin_addPeer (tentativa $tentativa)" "$PEDIDO"
-  esperar_ate "contrato recusar alguma conexão durante a importação" 15 recusas_na_importacao && break
+  esperar_ate "contrato recusar um boot durante a importação" 15 recusas_de_boot && break
 done
 medir_do_zero M3-terceiro q-writer01 "par que não é boot já conectado"
-recusas_na_importacao | cut -c1-600 | head -5
-verificar_que M3-terceiro-c "o caso adverso aconteceu: com o par conectado, a regra do Besu deixou de valer e o contrato recusou durante a importação" \
-  "≥ 1 recusa durante a importação; p-writer01 entre os pares" "$(recusas_na_importacao | wc -l) recusa(s) na tentativa $tentativa; pares: $(nomes_pares q-writer01)" \
-  bash -c "[ $(recusas_na_importacao | wc -l) -ge 1 ] && [[ '$(nomes_pares q-writer01)' == *p-writer01* ]]"
+fato M3-terceiro.recusas_na_importacao "$(recusas_na_importacao | wc -l), das quais $(recusas_de_boot | wc -l) de boot"
+verificar_que M3-terceiro-c "o caso adverso aconteceu: com o par conectado, a regra do Besu deixou de valer e o contrato recusou um boot durante a importação" \
+  "≥ 1 recusa de boot durante a importação" "$(recusas_de_boot | wc -l) na tentativa $tentativa" test "$(recusas_de_boot | wc -l)" -ge 1
 descer q-writer01
 
 passo "Discovery LIGADO: o writer de parceiro que já estava na rede ressincroniza do zero"
