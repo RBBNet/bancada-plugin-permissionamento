@@ -37,8 +37,13 @@ passo "Imagem do rbb-cli construída a partir do start-network, sobre o Besu ${B
 desvio "a imagem bndes/rbb:latest do Docker Hub é de 2023 e anterior ao start-network atual; construímos a imagem localmente (start-network/build.sh faz o mesmo, sem fixar a versão do Besu)"
 RBB_IMAGE="bancada/rbb-cli:${START_NETWORK_COMMIT:0:7}-besu${BESU_VERSAO_INICIAL}"
 export RBB_IMAGE
-em "$TRAB/start-network" executar "construir imagem do rbb-cli" \
+if [ -n "${RBB_CLI_PRONTA:-}" ]; then   # desenvolvimento em redes que não permitem o build
+  RBB_IMAGE="$RBB_CLI_PRONTA"
+  fato imagem.rbb_cli_pronta "SIM (imagem do rbb-cli fornecida por RBB_CLI_PRONTA, não construída nesta execução)"
+else
+  em "$TRAB/start-network" executar "construir imagem do rbb-cli" \
     docker build --build-arg "BESU_IMAGE=${BESU_IMAGEM_INICIAL}" --build-arg NODE_VERSION=22 --tag "$RBB_IMAGE" .
+fi
 fato imagem.rbb_cli "$RBB_IMAGE"
 executar "baixar imagem do Besu dos nós" docker pull -q "$BESU_IMAGEM_INICIAL"
 fato imagem.besu_inicial "$BESU_IMAGEM_INICIAL"
