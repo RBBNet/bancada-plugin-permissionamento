@@ -106,7 +106,7 @@ No GitHub: *Actions* → *Bancada* → *Run workflow*, com o cenário `migracao`
 | Fase | O que faz |
 |---|---|
 | M1 | Rede atual: Besu 25.5.0 nativo e `start-network` v1.2.0. Os 4 validadores nascem no gênese; o segundo boot, o writer de parceiro e o observer-boot entram depois |
-| M2 | Cada máquina atualiza o `start-network` (commit `START_NETWORK_NOVO_COMMIT`, ainda sem release) e migra o seu nó para o Besu 26.12.0 com o plugin, uma por vez. Há nós que mantêm o banco e nós que ressincronizam do zero de FOREST para BONSAI |
+| M2 | Cada máquina atualiza o `start-network` (commit `START_NETWORK_NOVO_COMMIT`, ainda sem release) e migra o seu nó para o Besu 26.12.0 com o plugin, uma por vez. Há nós que mantêm o banco e nós que ressincronizam do zero de FOREST para BONSAI. Confere também a escolha da imagem: a do nó (`nodes.<no>.image`), depois `IMAGE_BESU`, depois o padrão do template |
 | M3 | Writer de parceiro sincronizando do zero com os boots só no `genesis.json`, que o plugin v1.0.0-rc.2 não lê: discovery ligado, caso adverso com um par que não é boot e, como comparação, discovery desligado, com e sem os boots listando o writer |
 | M4 | Volta de um validador e de um writer para o Besu 25.5.0 e dois esquecimentos: `IMAGE_BESU` antiga e jar ausente |
 

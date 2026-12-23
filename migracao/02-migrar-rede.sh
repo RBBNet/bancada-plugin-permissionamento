@@ -50,6 +50,9 @@ migrar_maquina() {
   fato "m2.$m" "formato $(formato_no "$m"), pares: $(nomes_pares "$m")"
 }
 
+# imagem_efetiva <máquina> — a imagem que o Docker Compose usaria com a configuração atual
+imagem_efetiva() { (cd "$MAQ/$1" && docker compose config --images 2>/dev/null); }
+
 B_INICIO_M2=$(bloco_atual "${PORTA[$REF]}")
 O=observer-boot01
 sed -i.bak '/^    environment: /d' "$MAQ/a-observer-boot01/docker-compose.override.yml"
@@ -61,6 +64,18 @@ verificar M2-observer-tx "observer-boot recusa transação até de conta permiti
 
 migrar_maquina p-writer01 manter
 migrar_maquina a-writer01 manter
+
+passo "Escolha da imagem do Besu: nó, depois IMAGE_BESU, depois o padrão do template (a-writer01)"
+verificar M2-07 "sem escolha nenhuma, vale o padrão do template" "hyperledger/besu:${BESU_VERSAO_PLUGIN}" "$(imagem_efetiva a-writer01)"
+definir_imagem a-writer01 "$BESU_IMAGEM_INICIAL"
+verificar M2-08 "IMAGE_BESU prevalece sobre o padrão" "$BESU_IMAGEM_INICIAL" "$(imagem_efetiva a-writer01)"
+descer a-writer01
+rbbcli a-writer01 config set "nodes[\"writer01\"].image=\"$BESU_IMAGEM_PLUGIN\""
+subir a-writer01
+verificar M2-09 "a imagem definida no nó com rbb-cli config set prevalece sobre IMAGE_BESU" "$BESU_IMAGEM_PLUGIN" "$(imagem_efetiva a-writer01)"
+esperar_ate "a-writer01 em dia" 240 em_dia a-writer01 || true
+verificar M2-10 "a-writer01 sobe com a imagem do nó, apesar da IMAGE_BESU antiga" "besu/v${BESU_VERSAO_PLUGIN}" "$(versao_no a-writer01)"
+definir_imagem a-writer01
 migrar_maquina b-boot01 manter
 info "a-boot01 ressincroniza do zero (FOREST → BONSAI) e só conhece os outros boots pelo genesis.json"
 migrar_maquina a-boot01 zerar 'nodes["boot01"].environment.BESU_DATA_STORAGE_FORMAT="BONSAI"'
