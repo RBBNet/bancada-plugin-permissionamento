@@ -8,7 +8,7 @@ source "$RAIZ/lib/contas-teste.env"
 SEM_DISCOVERY='nodes["%s"].environment.BESU_DISCOVERY_ENABLED=false'
 formato() { printf 'nodes["%s"].environment.BESU_DATA_STORAGE_FORMAT="%s"' "$1" "$2"; }
 
-desvio "as máquinas são pastas no mesmo host, ligadas por redes Docker que fazem o papel da Internet (203.0.113.0/24) e da rede interna de cada organização (10.91.x.0/24). O docker-compose.override.yml de cada máquina só define essas redes; nenhuma configuração do Besu passa por ele, salvo no observer-boot da rede atual (ver M1-02)"
+desvio "as máquinas são pastas no mesmo host, ligadas por redes Docker que fazem o papel da Internet (203.0.113.0/24) e da rede interna de cada organização (10.91.x.0/24). O docker-compose.override.yml de cada máquina só define essas redes; nenhuma configuração do Besu passa por ele"
 desvio "formato de armazenamento definido por nó: FOREST nos nós que imitam os mais antigos, BONSAI em a-observer-boot01, b-boot01 e d-validator01, para a migração cobrir os dois pontos de partida"
 desvio "todos os nós são cadastrados pela conta da mesma organização; os contratos só conferem se os dois nós estão ativos, sem olhar a organização"
 desvio "log.xml: WARN no console e log TRACE do permissionamento, para as evidências"
@@ -158,10 +158,8 @@ ERRO=$(cd "$MAQ/a-observer-boot01" && docker compose config 2>&1 >/dev/null | gr
 reproduzir_defeito "start-network v1.2.0: variável do template redefinida no nó sai duplicada no docker-compose.yml" M1-02 \
   "observer-boot montado pelo roteiro 2.5.4: o Docker Compose v2 recusa o docker-compose.yml gerado" \
   'mapping key "BESU_PERMISSIONS_ACCOUNTS_CONTRACT_ENABLED" already defined' "$ERRO"
-desvio "observer-boot da rede atual: as duas variáveis *_CONTRACT_ENABLED=false saem do infra.json e vão para o docker-compose.override.yml, para contornar o defeito M1-02 (na migração, voltam para o infra.json, como manda o roteiro)"
-I="$MAQ/a-observer-boot01/infra.json"
-jq --arg n "$O" 'del(.nodes[$n].environment.BESU_PERMISSIONS_ACCOUNTS_CONTRACT_ENABLED, .nodes[$n].environment.BESU_PERMISSIONS_NODES_CONTRACT_ENABLED)' "$I" > "$I.tmp" && mv "$I.tmp" "$I"
-sed -i.bak "s/^  $O:\$/&\n    environment: { BESU_PERMISSIONS_ACCOUNTS_CONTRACT_ENABLED: \"false\", BESU_PERMISSIONS_NODES_CONTRACT_ENABLED: \"false\" }/" "$MAQ/a-observer-boot01/docker-compose.override.yml"
+info "por isso o roteiro do observer-boot (instanciar_observer-boot.md, passo 5) manda apagar as duas linhas do template"
+sed_observer_boot a-observer-boot01
 subir a-observer-boot01
 
 REDE="$criadas"   # as 9 máquinas da rede; as criadas depois são nós de teste

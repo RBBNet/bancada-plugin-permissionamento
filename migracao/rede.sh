@@ -93,6 +93,12 @@ extrair_start_network() {  # <atual|novo> <máquina> — equivale a "curl …/st
   python3 "$RAIZ/lib/ajustar-log-xml.py" "$MAQ/$2/.env.configs/log.xml" || abortar "log.xml de $2"
 }
 
+# sed_observer_boot <máquina> — passo 5 de instanciar_observer-boot.md, só para o start-network v1.2.0
+sed_observer_boot() {
+  em "$MAQ/$1" executar "$1: tirar do template a linha do permissionamento de contas" sed -i '/BESU_PERMISSIONS_ACCOUNTS_CONTRACT_ENABLED/d' docker-compose.yml.hbs
+  em "$MAQ/$1" executar "$1: tirar do template a linha do permissionamento de nós" sed -i '/BESU_PERMISSIONS_NODES_CONTRACT_ENABLED/d' docker-compose.yml.hbs
+}
+
 static_nodes()   { local m="$1"; shift; lista_json "$@" > "$MAQ/$m/volumes/$(no_de "$m")/static-nodes.json"; }
 boots_no_genesis() {  # boots_no_genesis <máquina> <enode>... — roteiro 3.1, 3.3 e 10: config.discovery.bootnodes
   local m="$1" g; shift; g="$MAQ/$m/.env.configs/genesis.json"

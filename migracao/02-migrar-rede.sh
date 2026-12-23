@@ -5,27 +5,42 @@
 fase "Fase M2: migração para o Besu ${BESU_VERSAO_PLUGIN} + plugin ${PLUGIN_VERSAO}, uma máquina por vez"
 ESTADO_ATUAL="M1→M2"
 
-# atualizar_start_network <máquina> [filtro do config set]... — tudo com o nó parado
+# Segue o roteiro_migracao_besu_plugin.md (RBBNet/rbb). Os números entre parênteses são os passos dele.
+desvio "roteiro de migração, passo 3: o start-network novo vem do commit START_NETWORK_NOVO_COMMIT, porque a versão 1.3.0 ainda não foi publicada"
+
+# preparar_migracao <máquina> — passo 2, com o nó no ar: cópia da configuração
+preparar_migracao() {
+  local m="$1"
+  mkdir -p "$MAQ/backup-migracao/$m"
+  em "$MAQ/$m" executar "$m: guardar a configuração atual (passo 2)" cp docker-compose.yml.hbs docker-compose.yml infra.json .env.configs/genesis.json .env.configs/log.xml "../backup-migracao/$m/"
+}
+# boots_faltando <máquina> — passo 2: chaves dos boots que estão no nodes.json e não no genesis.json do nó
+boots_faltando() {
+  comm -13 \
+    <(jq -r '.config.discovery.bootnodes[]' "$MAQ/$1/.env.configs/genesis.json" | sed 's|^enode://||; s|@.*||' | tr 'A-F' 'a-f' | sort) \
+    <(jq -r '.[].nodes[] | select(.nodeType == "boot" and .deploymentStatus == "deployed") | .pubKey | ltrimstr("0x")' "$TRAB/nodes.json" | tr 'A-F' 'a-f' | sort)
+}
+# impressao_config <máquina> — o que a atualização do start-network não pode mudar
+impressao_config() { (cd "$MAQ/$1" && cat infra.json .env.configs/genesis.json .env.configs/nodes/*/key | sha256sum | cut -c1-16); }
+
+# atualizar_start_network <máquina> — passo 3, com o nó parado
 atualizar_start_network() {
-  local m="$1"; shift
-  cp "$MAQ/$m/docker-compose.yml.hbs" "$MAQ/$m/docker-compose.yml.hbs.25.5"   # para o rollback; não termina em .hbs, senão o rbb-cli o renderiza
+  local m="$1"
   extrair_start_network novo "$m"
-  mkdir -p "$TRAB/plugin"
   LINHAS_SAIDA=1 em "$MAQ/$m" executar "$m: baixar o plugin e conferir o SHA-256" ./plugins/baixar-plugin.sh
   definir_imagem "$m"   # sem IMAGE_BESU, vale a versão do template novo
-  [ $# -gt 0 ] && rbbcli "$m" config set "$@"
-  return 0
 }
 
-# migrar_maquina <máquina> <manter|zerar> [filtro do config set]...
+# migrar_maquina <máquina>
 migrar_maquina() {
-  local m="$1" dados="$2" antes b0 desde; shift 2
-  local id="M2-$m" destino="$m" n; n=$(no_de "$m")
-  passo "Migrar $m ($([ "$dados" = zerar ] && echo "ressincronizando do zero" || echo "mantendo o banco"))"
+  local m="$1" antes b0 desde cfg
+  local id="M2-$m"
+  passo "Migrar $m (mantendo o banco, $(formato_no "$m"))"
+  preparar_migracao "$m"; cfg=$(impressao_config "$m")
   antes=$(nomes_pares "$m"); b0=$(bloco_atual "${PORTA[$REF]}"); [ "$m" = "$REF" ] && REF=b-validator01
   descer "$m"
-  atualizar_start_network "$m" "$@"
-  [ "$dados" = zerar ] && apagar_dados "$m"
+  atualizar_start_network "$m"
+  verificar "$id-g" "atualizar o start-network não muda infra.json, genesis.json nem a chave de $m" "$cfg" "$(impressao_config "$m")"
   desde=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
   subir "$m"
   esperar_ate "$m em dia" 240 em_dia "$m" || true
@@ -54,16 +69,20 @@ migrar_maquina() {
 imagem_efetiva() { (cd "$MAQ/$1" && docker compose config --images 2>/dev/null); }
 
 B_INICIO_M2=$(bloco_atual "${PORTA[$REF]}")
-O=observer-boot01
-sed -i.bak '/^    environment: /d' "$MAQ/a-observer-boot01/docker-compose.override.yml"
-migrar_maquina a-observer-boot01 manter \
-  "nodes[\"$O\"].environment.BESU_PERMISSIONS_ACCOUNTS_CONTRACT_ENABLED=false" \
-  "nodes[\"$O\"].environment.BESU_PERMISSIONS_NODES_CONTRACT_ENABLED=false"
+
+passo "Preparação (roteiro de migração, passo 2): lista de boots e discovery"
+jq -n --arg a "0x$(chave_pub a-boot01)" --arg b "0x$(chave_pub b-boot01)" \
+  '[$a, $b | {organization: "x", nodes: [{nodeType: "boot", deploymentStatus: "deployed", pubKey: .}]}]' > "$TRAB/nodes.json"
+verificar M2-11 "p-writer01: nenhum boot do nodes.json falta no genesis.json" "" "$(boots_faltando p-writer01)"
+verificar M2-12 "a-boot01: só aparece a chave do próprio nó" "$(chave_pub a-boot01)" "$(boots_faltando a-boot01)"
+verificar M2-13 "p-writer01: discovery não está desligado" "null" "$(jq '.nodes[].environment.BESU_DISCOVERY_ENABLED' "$MAQ/p-writer01/infra.json")"
+
+migrar_maquina a-observer-boot01
 R=$(tx_permitida a-observer-boot01)
 verificar M2-observer-tx "observer-boot recusa transação até de conta permitida na rede (lista local vazia)" "RECUSADA" "$(jq -r .resultado <<<"$R")" "$R"
 
-migrar_maquina p-writer01 manter
-migrar_maquina a-writer01 manter
+migrar_maquina p-writer01
+migrar_maquina a-writer01
 
 passo "Escolha da imagem do Besu: nó, depois IMAGE_BESU, depois o padrão do template (a-writer01)"
 verificar M2-07 "sem escolha nenhuma, vale o padrão do template" "hyperledger/besu:${BESU_VERSAO_PLUGIN}" "$(imagem_efetiva a-writer01)"
@@ -76,13 +95,7 @@ verificar M2-09 "a imagem definida no nó com rbb-cli config set prevalece sobre
 esperar_ate "a-writer01 em dia" 240 em_dia a-writer01 || true
 verificar M2-10 "a-writer01 sobe com a imagem do nó, apesar da IMAGE_BESU antiga" "besu/v${BESU_VERSAO_PLUGIN}" "$(versao_no a-writer01)"
 definir_imagem a-writer01
-migrar_maquina b-boot01 manter
-info "a-boot01 ressincroniza do zero (FOREST → BONSAI) e só conhece os outros boots pelo genesis.json"
-migrar_maquina a-boot01 zerar 'nodes["boot01"].environment.BESU_DATA_STORAGE_FORMAT="BONSAI"'
-migrar_maquina d-validator01 manter
-for m in c-validator01 b-validator01 a-validator01; do
-  migrar_maquina "$m" zerar 'nodes["validator01"].environment.BESU_DATA_STORAGE_FORMAT="BONSAI"'
-done
+for m in b-boot01 a-boot01 d-validator01 c-validator01 b-validator01 a-validator01; do migrar_maquina "$m"; done
 
 passo "Rede inteira migrada"
 estado M2 "9 nós no Besu ${BESU_VERSAO_PLUGIN}; plugin em todos, menos no observer-boot"
@@ -90,7 +103,7 @@ ESTADO_ATUAL=M2
 verificar M2-01 "todos os nós no Besu ${BESU_VERSAO_PLUGIN}" "9" "$(for m in $REDE; do versao_no "$m"; done | grep -cx "besu/v${BESU_VERSAO_PLUGIN}")"
 AT=""; for m in $REDE; do em_dia "$m" || { sleep 3; em_dia "$m"; } || AT="$AT $m"; done
 verificar M2-02 "todos os nós em dia" "nenhum atrasado" "${AT:-nenhum atrasado}"
-verificar M2-03 "formatos: BONSAI em todos, FOREST só nos writers" "a-writer01 p-writer01" \
+verificar M2-03 "a migração manteve o formato do banco de cada nó (nós em FOREST)" "a-boot01 a-validator01 a-writer01 b-validator01 c-validator01 p-writer01" \
   "$(for m in $REDE; do [ "$(formato_no "$m")" = FOREST ] && echo "$m"; done | sort | tr '\n' ' ' | sed 's/ $//')"
 for m in a-writer01 p-writer01; do
   R=$(tx_permitida $m); verificar "M2-04-$m" "transação de conta permitida, por $m" "MINERADA, status 1" "$(jq -r .resumo <<<"$R")" "$R"

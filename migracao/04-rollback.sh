@@ -5,12 +5,14 @@ fase "Fase M4: rollback para o Besu ${BESU_VERSAO_INICIAL} e IMAGE_BESU esquecid
 ESTADO_ATUAL=M4
 estado M4 "M3 com nós voltando para o Besu ${BESU_VERSAO_INICIAL}, um por vez"
 
+# Segue o passo 7 do roteiro_migracao_besu_plugin.md (RBBNet/rbb).
 voltar_maquina() {  # voltar_maquina <máquina>
   local m="$1" n f; n=$(no_de "$m"); f=$(formato_no "$m")
   passo "Rollback de $m ($(formato_no "$m"))"
   descer "$m"
   em "$MAQ/$m" executar "$m: desfazer o formato de código da 26.x (ainda com a imagem nova)" docker compose run --rm "$n" storage revert-code-format
-  cp "$MAQ/$m/docker-compose.yml.hbs.25.5" "$MAQ/$m/docker-compose.yml.hbs"
+  extrair_start_network atual "$m"
+  [ "${TIPO[$m]}" = ObserverBoot ] && sed_observer_boot "$m"
   definir_imagem "$m" "$BESU_IMAGEM_INICIAL"
   if [ "$f" = FOREST ]; then
     # Em FOREST, revert-code-format não tem o que desfazer e deixa a versão 26.x registrada no banco; a 25.5.0
@@ -35,6 +37,17 @@ verificar_que M4-01 "d-validator01 (nativo de novo) propõe blocos numa rede 26.
 voltar_maquina a-writer01
 R=$(tx_permitida a-writer01); verificar M4-02 "transação de conta permitida, pelo writer que voltou ao nativo" "MINERADA, status 1" "$(jq -r .resumo <<<"$R")" "$R"
 R=$(tx_estranha a-writer01); verificar M4-03 "transação de conta não cadastrada, pelo writer que voltou ao nativo" "RECUSADA: -32007 Sender account not authorized to send transactions" "$(jq -r .resumo <<<"$R")" "$R"
+
+voltar_maquina a-observer-boot01
+
+passo "Migrar a-writer01 de novo, depois da volta à ${BESU_VERSAO_INICIAL} (fim do passo 7)"
+descer a-writer01
+atualizar_start_network a-writer01
+rbbcli a-writer01 config set 'nodes["writer01"].environment.BESU_VERSION_COMPATIBILITY_PROTECTION=true'
+subir a-writer01
+esperar_ate "a-writer01 em dia" 240 em_dia a-writer01 || true
+verificar M4-06 "a-writer01 migrado de novo" "besu/v${BESU_VERSAO_PLUGIN}" "$(versao_no a-writer01)"
+R=$(tx_permitida a-writer01); verificar M4-07 "transação de conta permitida, pelo writer migrado de novo" "MINERADA, status 1" "$(jq -r .resumo <<<"$R")" "$R"
 
 passo "IMAGE_BESU=${BESU_VERSAO_INICIAL} esquecida no perfil depois de atualizar o start-network"
 apagar_dados q-writer01
