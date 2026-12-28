@@ -37,8 +37,8 @@ finalizar() {
   echo; echo "── Finalização ────────────────────────────────────────────────────"
   mkdir -p "$EXEC_DIR/nos"
   for m in $criadas; do
-    (cd "$MAQ/$m" && docker compose logs --timestamps > "$EXEC_DIR/nos/$m-console.log" 2>&1)
-    cp "$(arq_log_perm "$m")" "$EXEC_DIR/nos/$m-permissionamento.log" 2>/dev/null
+    guardar_console "$m"   # as subidas anteriores já foram guardadas por descer()
+    cp -r "$MAQ/$m/volumes/$(no_de "$m")/logs" "$EXEC_DIR/nos/$m-arquivos" 2>/dev/null
     mkdir -p "$EXEC_DIR/nos/$m-config"
     cp "$MAQ/$m"/{infra.json,docker-compose.yml,docker-compose.override.yml} "$MAQ/$m/.env.configs/genesis.json" "$EXEC_DIR/nos/$m-config/" 2>/dev/null
   done

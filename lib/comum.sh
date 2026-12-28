@@ -151,12 +151,53 @@ em() {
 tem_pares()   { local n; n=$(pares "$1"); [ -n "$n" ] && [ "$n" -ge "$2" ]; }
 responde()    { [ -n "$(bloco_atual "$1")" ]; }
 tem_recibo()  { [ -n "$(rpc "$1" eth_getTransactionReceipt "[\"$2\"]" | jq -r '.result.status // empty' 2>/dev/null)" ]; }
-# acompanha <porta-ref> <porta>... — cada porta está no máximo 1 bloco atrás da referência (e > 0)
+# acompanha <porta-ref> <porta>... — cada porta está a no máximo 1 bloco da referência, para trás ou para a frente (e > 0)
 acompanha() {
   local ref; ref=$(bloco_atual "$1"); shift
   [ -n "$ref" ] || return 1
-  local p b
-  for p in "$@"; do b=$(bloco_atual "$p"); [ -n "$b" ] && [ "$b" -gt 0 ] && [ $((ref - b)) -le 1 ] || return 1; done
+  local p b d
+  for p in "$@"; do
+    b=$(bloco_atual "$p"); [ -n "$b" ] && [ "$b" -gt 0 ] || return 1
+    d=$((ref - b)); [ "${d#-}" -le 1 ] || return 1
+  done
+}
+# impressao_cadeia <porta> <altura> — hash e stateRoot do bloco e o nonce da conta de testes lido do estado local do
+# nó nessa altura. O nonce exige que o nó tenha o estado de fato, e não só o cabeçalho.
+impressao_cadeia() {
+  local h; h=$(printf '0x%x' "$2")
+  echo "$(rpc "$1" eth_getBlockByNumber "[\"$h\", false]" | jq -r '.result | if . then "\(.hash) \(.stateRoot)" else "sem-bloco" end' 2>/dev/null) $(rpc "$1" eth_getTransactionCount "[\"$CONTA_ADMIN_ENDERECO\", \"$h\"]" | jq -r '.result // "sem-estado"' 2>/dev/null)"
+}
+# verificar_mesma_cadeia <id> <descrição> <nome=porta>... — mesmo bloco, na mesma altura, em todos os nós.
+# A altura é 2 blocos abaixo do nó mais atrasado. Altura igual sozinha não provaria que a cadeia é a mesma.
+verificar_mesma_cadeia() {
+  local id="$1" desc="$2" par b min="" ref="" i dif="" altura; shift 2
+  for par in "$@"; do
+    b=$(bloco_atual "${par#*=}"); [ -n "$b" ] || { dif="$dif ${par%%=*} (sem resposta)"; continue; }
+    if [ -z "$min" ] || [ "$b" -lt "$min" ]; then min=$b; fi
+  done
+  altura=$(( ${min:-2} > 2 ? ${min:-2} - 2 : 0 ))
+  for par in "$@"; do
+    i=$(impressao_cadeia "${par#*=}" "$altura")
+    case "$i" in *sem-*|"") dif="$dif ${par%%=*} ($i)"; continue;; esac
+    [ -z "$ref" ] && ref="$i"
+    [ "$i" = "$ref" ] || dif="$dif ${par%%=*} ($i)"
+  done
+  [ "$altura" -gt 0 ] || dif="$dif altura-zero"
+  verificar "$id" "$desc: hash, stateRoot e estado iguais em $# nós" "iguais" "${dif:-iguais}" \
+    "$(jq -cn --argjson n "$altura" --arg i "$ref" '($i | split(" ")) as $p | {bloco:$n, hash:$p[0], stateRoot:$p[1], nonce_conta_teste:$p[2]}')"
+}
+
+# vasculhar_logs <id> <cenário> <pasta de logs>=<nó>... — erros e exceções dos logs completos (todas as subidas do nó)
+vasculhar_logs() {
+  local id="$1" cenario="$2" R n; shift 2
+  R=$(python3 "$RAIZ/lib/vasculhar-logs.py" "$cenario" "$EXEC_DIR/erros-nos-logs.md" "$@") || abortar "falha ao vasculhar os logs"
+  n=$(jq -r .linhas_lidas <<<"$R"); fato logs.linhas_lidas "$n"
+  jq -r '.previstos[] | "    │ previsto, \(.vezes)x em \(.nos): \(.motivo)"' <<<"$R"
+  jq -r '.inesperados[] | "    │ INESPERADO, \(.vezes)x em \(.nos): \(.exemplo)"' <<<"$R"
+  verificar "$id-a" "erros e exceções sem explicação nos logs de todos os nós, em todas as etapas" "0" "$(jq -r '.inesperados | length' <<<"$R")" \
+    "$(jq -c '{linhas_lidas, tipos_previstos: (.previstos | length)}' <<<"$R")"
+  verificar "$id-b" "os logs de todos os nós foram lidos" "nenhum vazio" "$(jq -r '.vazios | if length == 0 then "nenhum vazio" else join(" ") end' <<<"$R")"
+  observar "$id-c" "defeito conhecido do Besu 26 no consenso (besu-eth/besu#12073) não apareceu" "0" "$(jq -r .besu_12073 <<<"$R")"
 }
 minusculo() { echo "$1" | tr 'A-F' 'a-f'; }
 

@@ -108,7 +108,14 @@ boots_no_genesis() {  # boots_no_genesis <máquina> <enode>... — roteiro 3.1, 
 subir()  { rbbcli "$1" config render-templates; dc "$1" up -d; esperar_ate "RPC de $1" 180 responde "${PORTA[$1]}" || abortar "$1 não respondeu"; }
 subir_juntos() { local m; for m in "$@"; do rbbcli "$m" config render-templates; done; for m in "$@"; do dc "$m" up -d; done
   for m in "$@"; do esperar_ate "RPC de $m" 180 responde "${PORTA[$m]}" || abortar "$m não respondeu"; done; }
-descer() { dc "$1" down; }
+# descer <máquina> — guarda antes o console: o "down" apaga o contêiner e, com ele, o log
+descer() { guardar_console "$1"; dc "$1" down; }
+N_CONSOLE=0
+guardar_console() {
+  N_CONSOLE=$((N_CONSOLE + 1)); mkdir -p "$EXEC_DIR/nos/$1-consoles"
+  (cd "$MAQ/$1" && docker compose logs --no-color --timestamps > "$EXEC_DIR/nos/$1-consoles/$(printf '%03d' "$N_CONSOLE")-${ESTADO_ATUAL//[^A-Za-z0-9]/_}.log" 2>&1)
+  return 0
+}
 
 # apagar_dados <máquina> — apaga só o banco do Besu; preserva static-nodes.json, listas locais e logs
 apagar_dados() {
@@ -138,6 +145,13 @@ conectado_a() { local alvo; for alvo in "${@:2}"; do grep -qw -- "$alvo" <<<"$(n
 RPC_REFERENCIA() { echo "${PORTA[$REF]}"; }
 em_dia() { acompanha "$(RPC_REFERENCIA)" "${PORTA[$1]}"; }
 avancou() { local b; b=$(bloco_atual "$(RPC_REFERENCIA)"); [ -n "$b" ] && [ "$b" -ge "$1" ]; }
+n_validadores() { rpc "$(RPC_REFERENCIA)" qbft_getValidatorsByBlockNumber "[\"${1:-latest}\"]" | jq -r '.result | length'; }
+tem_validadores() { [ "$(n_validadores)" = "$1" ]; }
+mesma_cadeia() {  # mesma_cadeia <id> <descrição> <máquina>...
+  local id="$1" desc="$2" m L=(); shift 2
+  for m in "$@"; do L+=("$m=${PORTA[$m]}"); done
+  verificar_mesma_cadeia "$id" "$desc" "${L[@]}"
+}
 ultimo_proposto() { rpc "$(RPC_REFERENCIA)" qbft_getSignerMetrics | jq -r --arg a "$1" '[.result[] | select(.address==$a) | .lastProposedBlockNumber][0] // "0x0"' | xargs printf '%d\n'; }
 propos_depois_de() { [ "$(ultimo_proposto "$1")" -gt "$2" ]; }
 

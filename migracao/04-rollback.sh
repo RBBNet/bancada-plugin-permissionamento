@@ -28,6 +28,7 @@ voltar_maquina() {  # voltar_maquina <máquina>
   esperar_ate "$m em dia" 180 em_dia "$m" || true
   verificar "M4-$m-a" "$m de volta ao Besu ${BESU_VERSAO_INICIAL}" "besu/v${BESU_VERSAO_INICIAL}" "$(versao_no "$m")"
   verificar_que "M4-$m-b" "$m em dia, com o mesmo banco" "≤ 1 bloco de diferença" "$(bloco_atual "${PORTA[$m]}") de $(bloco_atual "${PORTA[$REF]}")" em_dia "$m"
+  mesma_cadeia "M4-$m-d" "$m e a rede na mesma cadeia" "$m" "$REF"
 }
 REF=b-validator01
 voltar_maquina d-validator01
@@ -67,3 +68,7 @@ sleep 30
 verificar M4-04 "sem o jar, o nó não sobe (em vez de subir sem permissionamento)" "RPC não responde; 'requested plugins were not found' no log" \
   "RPC $(responde "${PORTA[q-writer01]}" && echo responde || echo "não responde"); $(log_tem q-writer01 'requested plugins were not found' && echo "'requested plugins were not found' no log" || echo "sem a mensagem esperada")"
 descer q-writer01
+
+passo "Conferência final"
+for m in $REDE; do esperar_ate "$m em dia" 120 em_dia "$m" || true; done
+mesma_cadeia M4-08 "rede no fim do cenário, com nós 25.x e 26.x" $REDE

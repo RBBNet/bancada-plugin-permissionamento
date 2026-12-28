@@ -48,12 +48,14 @@ migrar_maquina() {
   esperar_ate "$m com os pares de antes ($antes)" 240 conectado_a "$m" $antes || true
   verificar "$id-a" "versão do Besu em $m" "besu/v${BESU_VERSAO_PLUGIN}" "$(versao_no "$m")"
   verificar_que "$id-b" "$m em dia com a cadeia" "≤ 1 bloco de diferença" "$(bloco_atual "${PORTA[$m]}") de $(bloco_atual "${PORTA[$REF]}")" em_dia "$m"
+  mesma_cadeia "$id-h" "$m e a rede na mesma cadeia" "$m" "$REF"
   # shellcheck disable=SC2086
   verificar_que "$id-c" "$m recuperou os pares que tinha antes" "inclui: $antes" "$(nomes_pares "$m")" conectado_a "$m" $antes
   if [ "${TIPO[$m]}" = ObserverBoot ]; then
     verificar "$id-d" "observer-boot sem o plugin (permissionamento on-chain desligado no infra.json)" "0" "$(log_no "$m" | grep -c 'On-Chain Permissioning Plugin' || true)"
   else
-    verificar "$id-d" "plugin registrado em $m" "1" "$(log_no "$m" | grep -c 'Registering On-Chain Permissioning Plugin' || true)"
+    verificar "$id-d" "plugin registrado e iniciado em $m" "1 registro, 1 início" \
+      "$(log_no "$m" | grep -c 'Registering On-Chain Permissioning Plugin' || true) registro, $(log_no "$m" | grep -c 'On-Chain Permissioning Plugin started' || true) início"
   fi
   if [ "${TIPO[$m]}" = Validator ]; then
     b0=$(bloco_atual "${PORTA[$REF]}")
@@ -103,6 +105,7 @@ ESTADO_ATUAL=M2
 verificar M2-01 "todos os nós no Besu ${BESU_VERSAO_PLUGIN}" "9" "$(for m in $REDE; do versao_no "$m"; done | grep -cx "besu/v${BESU_VERSAO_PLUGIN}")"
 AT=""; for m in $REDE; do em_dia "$m" || { sleep 3; em_dia "$m"; } || AT="$AT $m"; done
 verificar M2-02 "todos os nós em dia" "nenhum atrasado" "${AT:-nenhum atrasado}"
+mesma_cadeia M2-14 "rede inteira migrada" $REDE
 verificar M2-03 "a migração manteve o formato do banco de cada nó (nós em FOREST)" "a-boot01 a-validator01 a-writer01 b-validator01 c-validator01 p-writer01" \
   "$(for m in $REDE; do [ "$(formato_no "$m")" = FOREST ] && echo "$m"; done | sort | tr '\n' ' ' | sed 's/ $//')"
 for m in a-writer01 p-writer01; do

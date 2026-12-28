@@ -34,31 +34,22 @@ preparar_maquina a-boot01 atual "$(formato $B FOREST)"
 desvio "roteiro 2.5.3: o comando que desliga o discovery do writer cita nodes.validator<sequencial>. Aqui: writer de ASSOCIADO com discovery desligado (nome corrigido); writer de PARCEIRO com discovery LIGADO, porque só conhece os boots pelo genesis.json (3.3)"
 preparar_maquina a-writer01 atual "$(printf "$SEM_DISCOVERY" $W)" "$(formato $W FOREST)"
 
-passo "Gênesis com os 4 validadores"
-desvio "os 4 validadores já nascem no extraData do gênesis (a entrada por votação é testada no T-11 do cenário principal)"
-F="$TRAB/fundacao"; mkdir -p "$F"; tar xzf "$TRAB/start-network-atual.tar.gz" --strip-components=1 -C "$F"
-ARGS=()
-for m in $VALIDADORES; do ARGS+=("nodes[\"$m\"].id=\"$(endereco_no "$m")\""); done
-em "$F" executar "fundação: ids dos validadores" ./rbb-cli config set "${ARGS[@]}"
-em "$F" executar "fundação: genesis create" ./rbb-cli genesis create --validators "$(tr ' ' ',' <<<"$VALIDADORES")"
-cp "$F/.env.configs/genesis.json" "$TRAB/genesis-rede.json"
+passo "Roteiro de criação, 2.1: gênesis com um só validador, o da organização A"
+rbbcli a-validator01 genesis create --validators validator01
+cp "$MAQ/a-validator01/.env.configs/genesis.json" "$TRAB/genesis-rede.json"
 cp "$TRAB/genesis-rede.json" "$EXEC_DIR/genesis.json"
 verificar M1-01 "gênesis da rede sem boots na seção discovery (cada nó acrescenta os seus)" "[]" "$(jq -c .config.discovery.bootnodes "$TRAB/genesis-rede.json")"
 for m in $criadas; do cp "$TRAB/genesis-rede.json" "$MAQ/$m/.env.configs/genesis.json"; done
 
-passo "Roteiro 3.2: static-nodes dos validadores (os outros validadores e o boot interno da organização)"
-for m in $VALIDADORES; do
-  L=(); for o in $VALIDADORES; do [ "$o" != "$m" ] && L+=("$(enode_ext "$o")"); done
-  [ "$m" = a-validator01 ] && L+=("$(enode_int a-boot01)")
-  static_nodes "$m" "${L[@]}"
-done
+passo "Roteiro de criação, 2.2 e 2.3: subir o validador, o boot e o writer da organização A"
+static_nodes a-validator01 "$(enode_int a-boot01)"
 static_nodes a-writer01 "$(enode_int a-boot01)"
-
-passo "Subir os validadores, o boot e o writer da organização A"
-subir_juntos $VALIDADORES a-boot01 a-writer01   # juntos: validadores que sobem espaçados divergem nas rodadas do QBFT
+subir_juntos a-validator01 a-boot01 a-writer01
 REF=a-validator01
 esperar_ate "a rede produzir blocos" 240 avancou 5 || abortar "a rede não produz blocos"
 RPC_A="http://localhost:${PORTA[$REF]}"
+verificar M1-10 "a rede nasce com um só validador, o da organização A" "[\"$(endereco_no a-validator01)\"]" \
+  "$(rpc "${PORTA[$REF]}" qbft_getValidatorsByBlockNumber '["0x0"]' | jq -c .result)"
 
 passo "Permissionamento gen01"
 G1="$TRAB/Permissionamento/gen01"
@@ -86,6 +77,31 @@ GEN01_ACCOUNT_RULES=$(extrai "Updated AccountIngress contract with Rules address
 aponta_para() { [ "$(minusculo "$(node "$RAIZ/ferramentas/ingress.js" regras "$RPC_A" | jq -r ".$1")")" = "$(minusculo "$2")" ]; }
 esperar_ate "AccountIngress apontar para o gen01" 60 aponta_para regras_contas "$GEN01_ACCOUNT_RULES" || abortar "gen01 não ficou ativo"
 
+passo "Entrada dos validadores B, C e D, um por vez e por votação (roteiro de adição de nós, 3.2, 10.2 e 13)"
+declare -A VIZINHOS; VIZINHOS[a-validator01]="$(enode_int a-boot01)"
+atuais="a-validator01"
+for m in b-validator01 c-validator01 d-validator01; do
+  L=(); for o in $atuais; do L+=("$(enode_ext "$o")"); done
+  static_nodes "$m" "${L[@]}"; VIZINHOS[$m]="${L[*]}"
+  subir "$m"
+  esperar_ate "$m em dia, ligado aos validadores atuais" 180 conectado_a "$m" $atuais || abortar "$m não se ligou a $atuais"
+  esperar_ate "$m em dia" 180 em_dia "$m" || abortar "$m não sincronizou"
+  for o in $atuais; do
+    VIZINHOS[$o]="${VIZINHOS[$o]} $(enode_ext "$m")"
+    # shellcheck disable=SC2086
+    static_nodes "$o" ${VIZINHOS[$o]}   # 10.2: vale a partir da próxima subida do nó
+    info "voto de $o em $m: $(rpc "${PORTA[$o]}" qbft_proposeValidatorVote "[\"$(endereco_no "$m")\",true]" | jq -c '.result // .error')"
+  done
+  atuais="$atuais $m"; n=$(wc -w <<<"$atuais")
+  esperar_ate "$m entrar no conjunto de validadores ($n)" 180 tem_validadores "$n" || abortar "$m não foi aceito como validador"
+  fato "m1.validadores.$n" "$atuais, a partir do bloco ~$(bloco_atual "${PORTA[$REF]}")"
+done
+verificar M1-11 "validadores depois das votações" "$(for m in $VALIDADORES; do endereco_no "$m"; echo; done | sed '/^$/d' | sort | tr '\n' ' ')" \
+  "$(rpc "${PORTA[$REF]}" qbft_getValidatorsByBlockNumber '["latest"]' | jq -r '.result[]' | sort | tr '\n' ' ')"
+b0=$(bloco_atual "${PORTA[$REF]}"); SEM=""
+for m in $VALIDADORES; do esperar_ate "$m propor um bloco" 90 propos_depois_de "$(endereco_no "$m")" "$b0" || SEM="$SEM $m"; done
+verificar M1-12 "os 4 validadores propõem blocos" "todos" "${SEM:-todos}"
+
 passo "Permissionamento gen02 e cadastro dos nós"
 G2="$TRAB/Permissionamento/gen02"; SP="$TRAB/scripts-permissionamento"
 cat > "$G2/.env" <<EOF
@@ -99,12 +115,7 @@ jq -n --arg admin "$GEN01_ADMIN" --arg a "$CONTA_ADMIN_ENDERECO" --arg b "$CONTA
      {id:0,cnpj:"00000000000001",name:"Org Patrono",orgType:"Patron",canVote:true},
      {id:0,cnpj:"00000000000002",name:"Org Associado",orgType:"Associate",canVote:true},
      {id:0,cnpj:"00000000000003",name:"Org Parceiro",orgType:"Partner",canVote:false}], globalAdmins:[$a,$b,$c]}' > "$G2/deploy/parameters-toy.json"
-cat > "$G2/hardhat.bancada.config.js" <<'EOF'
-const base = require('./hardhat.config.js');
-base.networks.local_besu.url = process.env.RPC_URL;
-module.exports = base;
-EOF
-em "$G2" executar "deploy do gen02" npx hardhat --config hardhat.bancada.config.js run deploy/deploy-gen02.js --network local_besu
+em "$G2" executar "deploy do gen02" npx hardhat run deploy/deploy-gen02.js --network local_besu
 SAIDA="$EXEC_DIR/comandos/$(printf '%03d' "$N_CMD").log"
 extrai2() { grep "$1 implantado no endereço" "$SAIDA" | grep -o '0x[0-9a-fA-F]\{40\}' | head -1; }
 GEN02_NODE_RULES=$(extrai2 NodeRulesV2Impl); GEN02_ACCOUNT_RULES=$(extrai2 AccountRulesV2Impl)
@@ -176,6 +187,7 @@ done
 verificar M1-03 "todos os nós no Besu ${BESU_VERSAO_INICIAL}" "9" "$(for m in $REDE; do versao_no "$m"; done | grep -cx "besu/v${BESU_VERSAO_INICIAL}")"
 AT=""; for m in $REDE; do em_dia "$m" || AT="$AT $m"; done
 verificar M1-04 "todos os nós em dia com a cadeia (≤ 1 bloco)" "nenhum atrasado" "${AT:-nenhum atrasado}"
+mesma_cadeia M1-13 "rede atual" $REDE
 verificar M1-05 "writer de associado só enxerga o boot da própria organização" "a-boot01" "$(nomes_pares a-writer01)"
 verificar_que M1-06 "writer de parceiro (nativo, discovery ligado, boots só no genesis.json) sincronizou do zero e está ligado aos dois boots" \
   "inclui a-boot01 e b-boot01; em dia" "pares: $(nomes_pares p-writer01); bloco $(bloco_atual "${PORTA[p-writer01]}") de $(bloco_atual "${PORTA[$REF]}")" \

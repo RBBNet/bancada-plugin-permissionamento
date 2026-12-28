@@ -58,7 +58,9 @@ estado M3 "M2 + writer do parceiro Q cadastrado no bloco ~$B_CAD"
 ESTADO_ATUAL=M3
 R=$(node "$RAIZ/ferramentas/ingress.js" caminhos "http://localhost:${PORTA[a-writer01]}" "$((B_CAD - 5))" "0x$(chave_pub q-writer01)" "0x$(chave_pub a-boot01)")
 verificar M3-02 "caso difícil: no estado do bloco $((B_CAD - 5)), o contrato recusa q-writer01 → a-boot01" "recusa" "$(jq -r .plugin_no <<<"$R")" "$R"
-sleep 24   # o cadastro fica mais de 5 blocos atrás da cabeça (tolerância da trava de sincronização do plugin)
+# O cadastro precisa ficar mais de 5 blocos atrás da cabeça (tolerância da trava de sincronização do plugin).
+B_CAD=$(bloco_atual "${PORTA[$REF]}")
+esperar_ate "10 blocos depois do cadastro" 180 avancou "$((B_CAD + 10))" || abortar "a rede não avançou 10 blocos depois do cadastro"
 
 passo "Discovery LIGADO: 3 sincronizações do zero"
 desvio "p-writer01 fica parado nestas 3 rodadas: na RBB o firewall (roteiro 9) não liga writers de parceiros entre si, e aqui a sincronização precisa vir só dos boots"
