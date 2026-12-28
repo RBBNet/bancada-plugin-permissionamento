@@ -63,8 +63,8 @@ migrar_maquina() {
   verificar "$id-i" "$m abriu o banco que já tinha" "1 existente, 0 novo" \
     "$(log_no "$m" | grep -c ' Existing database at /var/lib/besu' || true) existente, $(log_no "$m" | grep -c 'No existing database at' || true) novo"
   verificar "$id-j" "o enode de $m não mudou" "$(cat "$MAQ/backup-migracao/$m/enode-antes.txt")" "$(enode_no "$m")"
-  verificar_que "$id-k" "$m não voltou para antes do bloco anotado" "> $(cat "$MAQ/backup-migracao/$m/bloco-antes.txt")" "$(bloco_atual "${PORTA[$m]}")" \
-    test "$(bloco_atual "${PORTA[$m]}")" -gt "$(cat "$MAQ/backup-migracao/$m/bloco-antes.txt")"
+  verificar_que "$id-k" "$m não voltou para antes do bloco anotado" "≥ $(cat "$MAQ/backup-migracao/$m/bloco-antes.txt")" "$(bloco_atual "${PORTA[$m]}")" \
+    test "$(bloco_atual "${PORTA[$m]}")" -ge "$(cat "$MAQ/backup-migracao/$m/bloco-antes.txt")"
   verificar "$id-a" "versão do Besu em $m" "besu/v${BESU_VERSAO_PLUGIN}" "$(versao_no "$m")"
   verificar_que "$id-b" "$m em dia com a cadeia" "≤ 1 bloco de diferença" "$(bloco_atual "${PORTA[$m]}") de $(bloco_atual "${PORTA[$REF]}")" em_dia "$m"
   mesma_cadeia "$id-h" "$m e a rede na mesma cadeia" "$m" "$REF"
