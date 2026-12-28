@@ -67,7 +67,8 @@ EOF2
   esperar_ate "RPC do nó novo" 120 responde "$PORTA_NOVO" || abortar "nó novo não respondeu (caso $CASO)"
   log_t15() { (cd "$SN" && docker compose logs --since "$desde" novo 2>/dev/null); }
   sincronizou() { [ "$(log_t15 | grep -c 'Node reached sync')" -gt 0 ]; }
-  esperar_ate "plugin passar a consultar o contrato" 120 sincronizou || true
+  # sem Ingress de nós definido, o plugin recusa tudo desde a subida e não registra a sincronização
+  [ -z "$nos" ] || esperar_ate "plugin passar a consultar o contrato" 120 sincronizou || true
   if [ "$errado" != contas ]; then
     # A partir daqui quem decide é o contrato. O nó volta a tentar o boot a cada ~60 s; nenhuma conexão pode ficar.
     sleep 15; local fim=$((SECONDS + 75)) p max=0

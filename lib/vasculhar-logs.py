@@ -17,6 +17,16 @@ PREVISTOS = [
      "M4: a 25.5.0 se recusa a abrir o banco FOREST já usado pela 26.12.0, antes do ajuste do roteiro (passo 7)"),
     ("migracao", r"q-writer01", r"PermissioningPlugin Unable to get public no-arg constructor[\s\S]*NoClassDefFoundError",
      "M4: IMAGE_BESU=25.5.0 esquecida, a versão antiga não carrega o plugin"),
+    ("plugin", r"novo", r"invalid configuration — BESU_PERMISSIONS_(ACCOUNTS_CONTRACT_ADDRESS is mandatory and is not set"
+     r"|ACCOUNTS_CONTRACT_ADDRESS=0x8888 is not a full|NODES_CONTRACT_VERSION=3 is invalid)",
+     "T-10: configuração errada de propósito, o plugin impede a subida"),
+    ("plugin", r"novo", r"Unexpected output from 0x(?!0{30})[0-9a-f]{40}: 0x[0-9a-f]+\. Denying",
+     "T-13: Ingress de contas falso, com saída malformada"),
+    ("plugin", r"novo", r"call to 0x0{36}9999 failed\. Denying", "T-15 (trocados): Ingress de nós no lugar do de contas"),
+    ("plugin", r"novo", r"Unexpected response from Node Ingress: 0x\. Denying", "T-15 (nos-vazio): Ingress de nós num endereço sem contrato"),
+    ("plugin", r"novo", r"Unexpected output from 0x0{36}beef: 0x\. Denying", "T-15 (contas-vazio): Ingress de contas num endereço sem contrato"),
+    ("plugin", r"novo", r"Chain download failed[\s\S]*InvalidBlockException: Failed to import block: Invalid block",
+     "T-15 (contas-vazio): o nó recusa o primeiro bloco com transação"),
 ]
 # Em nós BONSAI, o Besu executa as transações do bloco antes da hora, em paralelo (threads besu-block-cpu-N), e interrompe
 # a execução que ficou para trás. A consulta do plugin é interrompida junto e ele registra uma recusa que não vale: um
