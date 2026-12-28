@@ -8,11 +8,23 @@ ESTADO_ATUAL="M1→M2"
 # Segue o roteiro_migracao_besu_plugin.md (RBBNet/rbb). Os números entre parênteses são os passos dele.
 desvio "roteiro de migração, passo 3: o start-network novo vem do commit START_NETWORK_NOVO_COMMIT, porque a versão 1.3.0 ainda não foi publicada"
 
-# preparar_migracao <máquina> — passo 2, com o nó no ar: cópia da configuração
+enode_no() { rpc "${PORTA[$1]}" admin_nodeInfo | jq -r '.result.enode'; }
+# copiar_banco <máquina> — passos 2 (adiantada, com o nó no ar) e 3 (completa, com o nó parado)
+copiar_banco() { em "$MAQ/$1" executar "$1: copiar o banco" rsync -a --delete "volumes/$(no_de "$1")/" "../backup-migracao/$1/volume/"; }
+# copiar_banco_no_ar <máquina> — o rsync sai com 24 quando um arquivo some durante a cópia; o roteiro diz que é normal
+copiar_banco_no_ar() {
+  em "$MAQ/$1" executar "$1: adiantar a cópia do banco, com o nó no ar" bash -c "rsync -a --delete 'volumes/$(no_de "$1")/' '../backup-migracao/$1/volume/' || [ \$? = 24 ]"
+}
+# preparar_migracao <máquina> — passo 2, com o nó no ar: cópia da configuração, estado anterior e pasta do banco
 preparar_migracao() {
   local m="$1"
   mkdir -p "$MAQ/backup-migracao/$m"
   em "$MAQ/$m" executar "$m: guardar a configuração atual (passo 2)" cp docker-compose.yml.hbs docker-compose.yml infra.json .env.configs/genesis.json .env.configs/log.xml "../backup-migracao/$m/"
+  enode_no "$m" > "$MAQ/backup-migracao/$m/enode-antes.txt"
+  bloco_atual "${PORTA[$m]}" > "$MAQ/backup-migracao/$m/bloco-antes.txt"
+  em "$MAQ/$m" executar "$m: conferir a pasta do banco (passo 2)" ls -d "volumes/$(no_de "$m")/DATABASE_METADATA.json" "volumes/$(no_de "$m")/database"
+  [ "${TIPO[$m]}" = Validator ] && copiar_banco_no_ar "$m"
+  return 0
 }
 # boots_faltando <máquina> — passo 2: chaves dos boots que estão no nodes.json e não no genesis.json do nó
 boots_faltando() {
@@ -28,6 +40,7 @@ atualizar_start_network() {
   local m="$1"
   extrair_start_network novo "$m"
   LINHAS_SAIDA=1 em "$MAQ/$m" executar "$m: baixar o plugin e conferir o SHA-256" ./plugins/baixar-plugin.sh
+  LINHAS_SAIDA=1 em "$MAQ/$m" executar "$m: conferir que só há um jar" bash -c '[ "$(ls plugins/*.jar)" = plugins/besu-plugin-permissioning.jar ]'
   definir_imagem "$m"   # sem IMAGE_BESU, vale a versão do template novo
 }
 
@@ -39,6 +52,7 @@ migrar_maquina() {
   preparar_migracao "$m"; cfg=$(impressao_config "$m")
   antes=$(nomes_pares "$m"); b0=$(bloco_atual "${PORTA[$REF]}"); [ "$m" = "$REF" ] && REF=b-validator01
   descer "$m"
+  copiar_banco "$m"
   atualizar_start_network "$m"
   verificar "$id-g" "atualizar o start-network não muda infra.json, genesis.json nem a chave de $m" "$cfg" "$(impressao_config "$m")"
   desde=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
@@ -46,6 +60,11 @@ migrar_maquina() {
   esperar_ate "$m em dia" 240 em_dia "$m" || true
   # shellcheck disable=SC2086
   esperar_ate "$m com os pares de antes ($antes)" 240 conectado_a "$m" $antes || true
+  verificar "$id-i" "$m abriu o banco que já tinha" "1 existente, 0 novo" \
+    "$(log_no "$m" | grep -c ' Existing database at /var/lib/besu' || true) existente, $(log_no "$m" | grep -c 'No existing database at' || true) novo"
+  verificar "$id-j" "o enode de $m não mudou" "$(cat "$MAQ/backup-migracao/$m/enode-antes.txt")" "$(enode_no "$m")"
+  verificar_que "$id-k" "$m não voltou para antes do bloco anotado" "> $(cat "$MAQ/backup-migracao/$m/bloco-antes.txt")" "$(bloco_atual "${PORTA[$m]}")" \
+    test "$(bloco_atual "${PORTA[$m]}")" -gt "$(cat "$MAQ/backup-migracao/$m/bloco-antes.txt")"
   verificar "$id-a" "versão do Besu em $m" "besu/v${BESU_VERSAO_PLUGIN}" "$(versao_no "$m")"
   verificar_que "$id-b" "$m em dia com a cadeia" "≤ 1 bloco de diferença" "$(bloco_atual "${PORTA[$m]}") de $(bloco_atual "${PORTA[$REF]}")" em_dia "$m"
   mesma_cadeia "$id-h" "$m e a rede na mesma cadeia" "$m" "$REF"
@@ -54,8 +73,8 @@ migrar_maquina() {
   if [ "${TIPO[$m]}" = ObserverBoot ]; then
     verificar "$id-d" "observer-boot sem o plugin (permissionamento on-chain desligado no infra.json)" "0" "$(log_no "$m" | grep -c 'On-Chain Permissioning Plugin' || true)"
   else
-    verificar "$id-d" "plugin registrado e iniciado em $m" "1 registro, 1 início" \
-      "$(log_no "$m" | grep -c 'Registering On-Chain Permissioning Plugin' || true) registro, $(log_no "$m" | grep -c 'On-Chain Permissioning Plugin started' || true) início"
+    verificar "$id-d" "plugin registrado e iniciado em $m" "1 registro, 1 início, versão ${PLUGIN_VERSAO#v}" \
+      "$(log_no "$m" | grep -c 'Registering On-Chain Permissioning Plugin' || true) registro, $(log_no "$m" | grep -c 'On-Chain Permissioning Plugin started' || true) início, versão $(log_no "$m" | grep -oE 'Besu On-Chain Permissioning Plugin/[^)]+' | cut -d/ -f2 | sort -u)"
   fi
   if [ "${TIPO[$m]}" = Validator ]; then
     b0=$(bloco_atual "${PORTA[$REF]}")

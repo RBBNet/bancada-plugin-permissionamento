@@ -41,6 +41,24 @@ R=$(tx_estranha a-writer01); verificar M4-03 "transação de conta não cadastra
 
 voltar_maquina a-observer-boot01
 
+passo "Volta de c-validator01 pela cópia do banco (passo 7, banco danificado)"
+B_COPIA=$(cat "$MAQ/backup-migracao/c-validator01/bloco-antes.txt")
+descer c-validator01
+em "$MAQ/c-validator01" executar "c-validator01: separar o banco com problema" mv volumes/validator01 ../volume-c-validator01-com-problema
+em "$MAQ/c-validator01" executar "c-validator01: recolocar a cópia do banco" cp -a ../backup-migracao/c-validator01/volume volumes/validator01
+extrair_start_network atual c-validator01
+definir_imagem c-validator01 "$BESU_IMAGEM_INICIAL"
+subir c-validator01
+esperar_ate "c-validator01 em dia" 240 em_dia c-validator01 || true
+verificar M4-09 "c-validator01 de volta ao Besu ${BESU_VERSAO_INICIAL}, com a cópia do banco e sem opção de compatibilidade" "besu/v${BESU_VERSAO_INICIAL}" "$(versao_no c-validator01)"
+verificar M4-10 "c-validator01 abriu a cópia, sem criar banco novo" "1 existente, 0 novo" \
+  "$(log_no c-validator01 | grep -c ' Existing database at /var/lib/besu' || true) existente, $(log_no c-validator01 | grep -c 'No existing database at' || true) novo"
+verificar_que M4-11 "c-validator01 sincronizou os blocos posteriores à cópia (bloco $B_COPIA)" "≤ 1 bloco de diferença" "$(bloco_atual "${PORTA[c-validator01]}") de $(bloco_atual "${PORTA[$REF]}")" em_dia c-validator01
+mesma_cadeia M4-12 "c-validator01 e a rede na mesma cadeia" c-validator01 "$REF"
+b0=$(bloco_atual "${PORTA[$REF]}")
+esperar_ate "c-validator01 propor um bloco" 120 propos_depois_de "$(endereco_no c-validator01)" "$b0" || true
+verificar_que M4-13 "c-validator01 voltou a propor blocos" "> $b0" "$(ultimo_proposto "$(endereco_no c-validator01)")" propos_depois_de "$(endereco_no c-validator01)" "$b0"
+
 passo "Migrar a-writer01 de novo, depois da volta à ${BESU_VERSAO_INICIAL} (fim do passo 7)"
 descer a-writer01
 atualizar_start_network a-writer01

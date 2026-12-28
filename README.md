@@ -115,9 +115,9 @@ No GitHub: *Actions* → *Bancada* → *Run workflow*, com o cenário `migracao`
 | Fase | O que faz |
 |---|---|
 | M1 | Rede atual: Besu 25.5.0 nativo e `start-network` v1.2.0. A rede nasce com **um só validador** no `genesis.json`, com o boot e o writer da mesma organização. Os outros 3 validadores entram um por vez, por votação. O segundo boot, o writer de parceiro e o observer-boot entram depois |
-| M2 | Cada máquina atualiza o `start-network` (commit `START_NETWORK_NOVO_COMMIT`, ainda sem release) e migra o seu nó para o Besu 26.12.0 com o plugin, uma por vez. Segue o `roteiro_migracao_besu_plugin.md` do repositório `rbb`: todos os nós mantêm o banco e o formato que tinham. Confere também a escolha da imagem: a do nó (`nodes.<no>.image`), depois `IMAGE_BESU`, depois o padrão do template |
+| M2 | Cada máquina atualiza o `start-network` (commit `START_NETWORK_NOVO_COMMIT`, ainda sem release) e migra o seu nó para o Besu 26.12.0 com o plugin, uma por vez. Segue o `roteiro_migracao_besu_plugin.md` do repositório `rbb`: todos os nós mantêm o banco e o formato que tinham. Antes, anota o enode e o bloco e copia o banco; depois, confere que o nó abriu o banco que já tinha, com o mesmo enode. Confere também a escolha da imagem: a do nó (`nodes.<no>.image`), depois `IMAGE_BESU`, depois o padrão do template |
 | M3 | Writer de parceiro sincronizando do zero com os boots só no `genesis.json`, que o plugin v1.0.0-rc.2 não lê: discovery ligado, caso adverso com um par que não é boot e, como comparação, discovery desligado, com e sem os boots listando o writer |
-| M4 | Volta de um validador, de um writer e do observer-boot para o Besu 25.5.0, nova migração do writer e dois esquecimentos: `IMAGE_BESU` antiga e jar ausente |
+| M4 | Volta de um validador, de um writer e do observer-boot para o Besu 25.5.0, volta de outro validador pela cópia do banco, nova migração do writer e dois esquecimentos: `IMAGE_BESU` antiga e jar ausente |
 | M5 | Varredura dos logs de todas as máquinas |
 
 Depois de cada migração e de cada volta, e no fim, a bancada compara `hash`, `stateRoot` e estado dos nós na mesma altura.
