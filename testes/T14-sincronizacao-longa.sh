@@ -68,7 +68,9 @@ em "$SN" executar "subir tardio" docker compose up -d tardio
 esperar_ate "RPC do tardio" 180 responde "$PORTA_TARDIO" || abortar "tardio não respondeu"
 t0=$SECONDS; sincronizou_em=""
 while (( SECONDS - t0 < 600 )); do
-  printf '%s\t%s\t%s\t%s\n' "$(python3 -c 'import time; print("%.3f" % time.time())')" "$(pares "$PORTA_TARDIO")" "$(bloco_atual "$PORTA_TARDIO")" "$(bloco_atual "$PORTA_VALIDATOR")" >> "$AMOSTRAS"
+  # instante lido por último: uma amostra só conta como anterior à trava se as leituras terminaram antes dela
+  p=$(pares "$PORTA_TARDIO"); b=$(bloco_atual "$PORTA_TARDIO"); bv=$(bloco_atual "$PORTA_VALIDATOR")
+  printf '%s\t%s\t%s\t%s\n' "$(python3 -c 'import time; print("%.3f" % time.time())')" "$p" "$b" "$bv" >> "$AMOSTRAS"
   if [ -z "$sincronizou_em" ] && acompanha "$PORTA_VALIDATOR" "$PORTA_TARDIO"; then sincronizou_em=$SECONDS; fi
   # depois de sincronizado, observa mais 60 s (reconexões após a trava)
   [ -n "$sincronizou_em" ] && (( SECONDS - sincronizou_em >= 60 )) && break

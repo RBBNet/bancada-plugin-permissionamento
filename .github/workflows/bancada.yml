@@ -6,6 +6,12 @@ name: Bancada
 # Disparo somente manual: aba Actions → Bancada → Run workflow (ou gh workflow run bancada.yml --ref main).
 on:
   workflow_dispatch:
+    inputs:
+      cenario:
+        description: "plugin = regressão do plugin; migracao = migração da rede pelo rbb-cli"
+        type: choice
+        options: [plugin, migracao]
+        default: plugin
 
 permissions:
   contents: read
@@ -26,7 +32,9 @@ jobs:
           node-version: 22
 
       - name: Executar a bancada
-        run: ./executar.sh
+        env:
+          CENARIO: ${{ inputs.cenario }}
+        run: if [ "$CENARIO" = migracao ]; then ./executar-migracao.sh; else ./executar.sh; fi
 
       - name: Anexar evidências da execução
         if: always()

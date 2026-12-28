@@ -33,17 +33,10 @@ cat > "$G2/deploy/parameters-toy.json" <<EOF
 }
 EOF
 cp "$G2/deploy/parameters-toy.json" "$EXEC_DIR/parameters-toy.json"
-desvio "gen02/hardhat.config.js fixa a rede local_besu em http://127.0.0.1:8545 e ignora o RPC_URL do roteiro; usamos um arquivo de configuração adicional que reaproveita o original e troca só a URL"
-cat > "$G2/hardhat.bancada.config.js" <<'EOF'
-// Gerado pela bancada: igual ao hardhat.config.js, trocando só a URL de local_besu pelo RPC_URL.
-const base = require('./hardhat.config.js');
-base.networks.local_besu.url = process.env.RPC_URL;
-module.exports = base;
-EOF
 
 passo "Roteiro 4.6: deploy do gen02"
 LINHAS_SAIDA=8 em "$G2" executar "deploy do gen02" \
-  npx hardhat --config hardhat.bancada.config.js run deploy/deploy-gen02.js --network local_besu
+  npx hardhat run deploy/deploy-gen02.js --network local_besu
 SAIDA="$EXEC_DIR/comandos/$(printf '%03d' "$N_CMD").log"
 extrai2() { grep "$1 implantado no endereço" "$SAIDA" | grep -o '0x[0-9a-fA-F]\{40\}' | head -1; }
 GEN02_ORGANIZACAO=$(extrai2 OrganizationImpl)
