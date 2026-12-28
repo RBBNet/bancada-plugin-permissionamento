@@ -33,7 +33,7 @@ PREVISTOS = [
 # resultado inválido dessa execução nunca é usado (docs/block-processing/optimistic-parallel-processing.md do Besu 26.12.0) e
 # a transação é avaliada de novo na execução normal do bloco. Só é aceito logo depois da interrupção, na mesma thread.
 INTERROMPIDA = "consulta do plugin interrompida junto com a execução paralela do Besu, sem efeito no bloco"
-PARALELA = re.compile(r"\[besu-block-cpu-\d+\] PermissioningPlugin - PermissioningPlugin: call to 0x0{36}8888 failed\. Denying")
+PARALELA = re.compile(r"\[besu-block-cpu-\d+\] PermissioningPlugin - PermissioningPlugin: call to 0x[0-9a-f]{40} failed\. Denying")
 
 EVENTO = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+\S* +(FATAL|ERROR|WARN|INFO|DEBUG|TRACE) +(.*)")
 THREAD = re.compile(r"\[([^\]]+)\]")
