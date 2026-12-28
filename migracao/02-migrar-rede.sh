@@ -8,7 +8,7 @@ ESTADO_ATUAL="M1→M2"
 # Segue o roteiro_migracao_besu_plugin.md (RBBNet/rbb). Os números entre parênteses são os passos dele.
 desvio "roteiro de migração, passo 3: o start-network novo vem do commit START_NETWORK_NOVO_COMMIT, porque a versão 1.3.0 ainda não foi publicada"
 
-enode_no() { rpc "${PORTA[$1]}" admin_nodeInfo | jq -r '.result.enode'; }
+enode_no() { rpc "${PORTA[$1]}" admin_nodeInfo | jq -r '.result.enode | split("?")[0]'; }
 # copiar_banco <máquina> — passos 2 (adiantada, com o nó no ar) e 3 (completa, com o nó parado)
 copiar_banco() { em "$MAQ/$1" executar "$1: copiar o banco" rsync -a --delete "volumes/$(no_de "$1")/" "../backup-migracao/$1/volume/"; }
 # copiar_banco_no_ar <máquina> — o rsync sai com 24 quando um arquivo some durante a cópia; o roteiro diz que é normal
